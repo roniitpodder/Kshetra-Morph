@@ -65,46 +65,46 @@ export const RightCrowdHud: React.FC = () => {
   const plainStatus = isIncidentLocked
     ? 'Restricted Until Fixed'
     : isGateClosed
-    ? 'Closed — Nobody Entering'
-    : isGateAAutoSuspended
-    ? 'Auto-Suspended (Exit Protection)'
-    : zone.id === 'gate-b' && zone.congestionRisk && zone.congestionRisk !== 'normal'
-    ? `Exit ${zone.congestionRisk.toUpperCase()} (${zone.occupancyPercentage.toFixed(1)}%)`
-    : formatPlainCrowdStatus(
-        zone.occupancyPercentage,
-        ws.event.warningThresholdPct,
-        ws.event.interventionThresholdPct
-      );
+      ? 'Closed — Nobody Entering'
+      : isGateAAutoSuspended
+        ? 'Auto-Suspended (Exit Protection)'
+        : zone.id === 'gate-b' && zone.congestionRisk && zone.congestionRisk !== 'normal'
+          ? `Exit ${zone.congestionRisk.toUpperCase()} (${zone.occupancyPercentage.toFixed(1)}%)`
+          : formatPlainCrowdStatus(
+            zone.occupancyPercentage,
+            ws.event.warningThresholdPct,
+            ws.event.interventionThresholdPct
+          );
 
   const barColor =
     isIncidentLocked || isGateClosed
       ? 'bg-rose-500'
       : isGateAAutoSuspended
-      ? 'bg-amber-400'
-      : zone.id === 'gate-b' && zone.congestionRisk === 'critical'
-      ? 'bg-rose-500'
-      : zone.id === 'gate-b' && (zone.congestionRisk === 'high' || zone.congestionRisk === 'elevated')
-      ? 'bg-amber-400'
-      : band === 'intervention_review'
-      ? 'bg-rose-500'
-      : band === 'warning'
-      ? 'bg-amber-400'
-      : 'bg-emerald-400';
+        ? 'bg-amber-400'
+        : zone.id === 'gate-b' && zone.congestionRisk === 'critical'
+          ? 'bg-rose-500'
+          : zone.id === 'gate-b' && (zone.congestionRisk === 'high' || zone.congestionRisk === 'elevated')
+            ? 'bg-amber-400'
+            : band === 'intervention_review'
+              ? 'bg-rose-500'
+              : band === 'warning'
+                ? 'bg-amber-400'
+                : 'bg-emerald-400';
 
   const statusPillClass =
     isIncidentLocked || isGateClosed
       ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
       : isGateAAutoSuspended
-      ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-      : zone.id === 'gate-b' && zone.congestionRisk === 'critical'
-      ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
-      : zone.id === 'gate-b' && (zone.congestionRisk === 'high' || zone.congestionRisk === 'elevated')
-      ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-      : band === 'intervention_review'
-      ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
-      : band === 'warning'
-      ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-      : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50';
+        ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+        : zone.id === 'gate-b' && zone.congestionRisk === 'critical'
+          ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
+          : zone.id === 'gate-b' && (zone.congestionRisk === 'high' || zone.congestionRisk === 'elevated')
+            ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+            : band === 'intervention_review'
+              ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
+              : band === 'warning'
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50';
 
   const stageEvacActive = Boolean(ws.zones.find((z) => z.id === 'main-stage')?.stageEvacuating);
   const pendingIntervention =
@@ -124,18 +124,18 @@ export const RightCrowdHud: React.FC = () => {
     zoneLed?.tone === 'crimson'
       ? 'bg-rose-500 animate-pulse'
       : zoneLed?.tone === 'amber'
-      ? 'bg-amber-400'
-      : zoneLed?.tone === 'cyan'
-      ? 'bg-cyan-400'
-      : 'bg-emerald-400';
+        ? 'bg-amber-400'
+        : zoneLed?.tone === 'cyan'
+          ? 'bg-cyan-400'
+          : 'bg-emerald-400';
   const ledBorderClass =
     zoneLed?.tone === 'crimson'
       ? 'border-rose-500/60 bg-rose-950/35'
       : zoneLed?.tone === 'amber'
-      ? 'border-amber-400/50 bg-amber-950/25'
-      : zoneLed?.tone === 'cyan'
-      ? 'border-cyan-400/50 bg-cyan-950/25'
-      : 'border-emerald-400/45 bg-emerald-950/25';
+        ? 'border-amber-400/50 bg-amber-950/25'
+        : zoneLed?.tone === 'cyan'
+          ? 'border-cyan-400/50 bg-cyan-950/25'
+          : 'border-emerald-400/45 bg-emerald-950/25';
 
   const handleApplyLedDraft = (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,7 +146,7 @@ export const RightCrowdHud: React.FC = () => {
 
   if (!rightHudOpen) {
     return (
-      <div className="no-print absolute right-3 top-3 z-20 max-w-[calc(50%-18px)]">
+      <div className="no-print absolute right-3 top-3 z-20 pointer-events-auto max-w-[calc(50%-18px)]">
         <button
           type="button"
           onClick={() => {
@@ -246,21 +246,20 @@ export const RightCrowdHud: React.FC = () => {
                 {plainStatus}
               </span>
               <span
-                className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${
-                  zone.dataQuality === 'stale'
+                className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${zone.dataQuality === 'stale'
                     ? 'bg-amber-500/15 text-amber-200 border-amber-400/40'
                     : zone.dataSource === 'synthetic_simulation'
-                    ? 'bg-slate-900/70 text-slate-300 border-white/15'
-                    : 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40'
-                }`}
+                      ? 'bg-slate-900/70 text-slate-300 border-white/15'
+                      : 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40'
+                  }`}
               >
                 {zone.dataQuality === 'stale'
                   ? 'Stale reading'
                   : zone.dataSource === 'synthetic_simulation'
-                  ? 'Simulated flow'
-                  : zone.dataSource === 'volunteer_headcount'
-                  ? 'Volunteer count'
-                  : 'Manual count'}
+                    ? 'Simulated flow'
+                    : zone.dataSource === 'volunteer_headcount'
+                      ? 'Volunteer count'
+                      : 'Manual count'}
               </span>
             </div>
 
@@ -287,13 +286,12 @@ export const RightCrowdHud: React.FC = () => {
                   Live Exit Monitoring (Exit-Only)
                 </span>
                 <span
-                  className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${
-                    zone.congestionRisk === 'critical'
+                  className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${zone.congestionRisk === 'critical'
                       ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
                       : zone.congestionRisk === 'high' || zone.congestionRisk === 'elevated'
-                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-                      : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-                  }`}
+                        ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                        : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
+                    }`}
                 >
                   Risk: {zone.congestionRisk ?? 'normal'}
                 </span>
@@ -346,7 +344,7 @@ export const RightCrowdHud: React.FC = () => {
                   <div className="text-slate-400">Queue Clearance</div>
                   <div className="font-mono font-bold text-slate-100 tabular-nums">
                     {zone.estimatedQueueClearanceMin !== null &&
-                    zone.estimatedQueueClearanceMin !== undefined
+                      zone.estimatedQueueClearanceMin !== undefined
                       ? `${zone.estimatedQueueClearanceMin} min`
                       : 'Inflow ≥ Out'}
                   </div>
@@ -406,18 +404,16 @@ export const RightCrowdHud: React.FC = () => {
           {/* Active Incident Auto-Restriction Banner + 1-Click Coordinator Override */}
           {zone.incidentRestricted && (
             <div
-              className={`p-3 rounded-xl border space-y-2 ${
-                zone.restrictionOverridden
+              className={`p-3 rounded-xl border space-y-2 ${zone.restrictionOverridden
                   ? 'bg-amber-500/15 border-amber-400/45'
                   : 'bg-rose-500/15 border-rose-400/50'
-              }`}
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
                   <ShieldAlert
-                    className={`w-4 h-4 ${
-                      zone.restrictionOverridden ? 'text-amber-300' : 'text-rose-300'
-                    }`}
+                    className={`w-4 h-4 ${zone.restrictionOverridden ? 'text-amber-300' : 'text-rose-300'
+                      }`}
                   />
                   <span>
                     {zone.restrictionOverridden
@@ -434,11 +430,10 @@ export const RightCrowdHud: React.FC = () => {
               <button
                 type="button"
                 onClick={() => toggleZoneRestrictionOverride(zone.id)}
-                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
-                  zone.restrictionOverridden
+                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${zone.restrictionOverridden
                     ? 'bg-rose-500 hover:bg-rose-400 border-rose-400 text-white'
                     : 'bg-slate-900/90 hover:bg-slate-800 border-white/20 text-slate-100'
-                }`}
+                  }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
@@ -456,11 +451,10 @@ export const RightCrowdHud: React.FC = () => {
               <button
                 type="button"
                 onClick={() => toggleGateOpen('gate-a')}
-                className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
-                  zone.gateOpen
+                className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${zone.gateOpen
                     ? 'bg-rose-500 hover:bg-rose-400 border-rose-400 text-white'
                     : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950'
-                }`}
+                  }`}
               >
                 {zone.gateOpen ? (
                   <>
@@ -480,11 +474,10 @@ export const RightCrowdHud: React.FC = () => {
               <button
                 type="button"
                 onClick={() => toggleGateOpen('gate-b')}
-                className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
-                  zone.gateOpen
+                className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${zone.gateOpen
                     ? 'bg-slate-800 hover:bg-slate-700 border-white/15 text-slate-100'
                     : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950'
-                }`}
+                  }`}
               >
                 {zone.gateOpen ? (
                   <>
@@ -505,11 +498,10 @@ export const RightCrowdHud: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => toggleStageEntryClosed()}
-                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    zone.stageEntryClosed
+                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${zone.stageEntryClosed
                       ? 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
                       : 'bg-slate-800 hover:bg-slate-700 border-white/15 text-white'
-                  }`}
+                    }`}
                 >
                   <ShieldAlert className="w-4 h-4" />
                   <span>{zone.stageEntryClosed ? 'Allow Stage Entry' : 'Stop Stage Entry'}</span>
@@ -518,11 +510,10 @@ export const RightCrowdHud: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => toggleStageEvacuation()}
-                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    zone.stageEvacuating
+                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${zone.stageEvacuating
                       ? 'bg-rose-500 hover:bg-rose-400 border-rose-400 text-white'
                       : 'bg-cyan-400 hover:bg-cyan-300 border-cyan-300 text-slate-950'
-                  }`}
+                    }`}
                 >
                   <MoveRight className="w-4 h-4 shrink-0" />
                   <span>
@@ -555,11 +546,10 @@ export const RightCrowdHud: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => toggleFoodStallsRelocated()}
-                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    zone.stallsRelocated
+                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${zone.stallsRelocated
                       ? 'bg-slate-800 hover:bg-slate-700 border-white/15 text-white'
                       : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
-                  }`}
+                    }`}
                 >
                   <Store className="w-4 h-4" />
                   <span>
@@ -696,11 +686,10 @@ export const RightCrowdHud: React.FC = () => {
                   key={sp}
                   type="button"
                   onClick={() => setSimSpeed(sp)}
-                  className={`px-1.5 py-0.5 rounded-lg text-[11px] font-medium border ${
-                    simSpeed === sp
+                  className={`px-1.5 py-0.5 rounded-lg text-[11px] font-medium border ${simSpeed === sp
                       ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
                       : 'bg-slate-900/70 border-white/10 text-slate-400'
-                  }`}
+                    }`}
                 >
                   {sp}x
                 </button>
