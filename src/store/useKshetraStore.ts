@@ -201,14 +201,14 @@ interface KshetraStoreState {
 
   inspectorOpen: boolean;
   inspectorTab:
-    | 'overview'
-    | 'architecture'
-    | 'integrations'
-    | 'security'
-    | 'snapshots'
-    | 'telemetry'
-    | 'exceptions'
-    | 'audit';
+  | 'overview'
+  | 'architecture'
+  | 'integrations'
+  | 'security'
+  | 'snapshots'
+  | 'telemetry'
+  | 'exceptions'
+  | 'audit';
   mobilePreviewOpen: boolean;
   authModalOpen: boolean;
   onboardingOpen: boolean;
@@ -875,8 +875,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       role === 'volunteer'
         ? DEMO_VOLUNTEER
         : role === 'viewer'
-        ? { ...DEMO_VOLUNTEER, uid: 'demo-viewer-01', displayName: 'Observer (Demo Viewer)', role: 'viewer' }
-        : DEMO_COORDINATOR;
+          ? { ...DEMO_VOLUNTEER, uid: 'demo-viewer-01', displayName: 'Observer (Demo Viewer)', role: 'viewer' }
+          : DEMO_COORDINATOR;
     set((s) => ({
       session: nextSession,
       operatingMode: computeOperatingMode({
@@ -1051,8 +1051,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         testCase === 'case_a'
           ? 'Case A Loaded: Closed Gate & Reroute'
           : testCase === 'case_b'
-          ? 'Case B Loaded: Main Stage Surge & Relief'
-          : 'Case C Loaded: Multilingual Incident Lifecycle',
+            ? 'Case B Loaded: Main Stage Surge & Relief'
+            : 'Case C Loaded: Multilingual Incident Lifecycle',
       detail: 'Follow the highlighted step bar to verify live physics and audit checks.',
     });
   },
@@ -1449,10 +1449,10 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         const restoredMsg = nextStage?.stageEvacuating
           ? buildStageEvacuationLedMessage({ exitGateBOpen: Boolean(nextGateB.gateOpen) })
           : buildNormalLedMessage({
-              eventName: ws.event.name,
-              gateAOpen: Boolean(nextGateA?.gateOpen && !nextAutoSusp),
-              gateBOpen: Boolean(nextGateB.gateOpen),
-            });
+            eventName: ws.event.name,
+            gateAOpen: Boolean(nextGateA?.gateOpen && !nextAutoSusp),
+            gateBOpen: Boolean(nextGateB.gateOpen),
+          });
         const restoredTone = nextStage?.stageEvacuating ? ('cyan' as const) : ('emerald' as const);
         nextLeds = nextLeds.map((led) =>
           led.zoneId === 'central-plaza' && !led.isCustomNotice && !led.isIncidentAlert
@@ -1577,13 +1577,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
           nextRespondersWithExit = nextRespondersWithExit.map((r) =>
             r.id === candidate.id
               ? {
-                  ...r,
-                  availability: 'en_route' as const,
-                  targetPosition: destPt,
-                  walkPath,
-                  walkWaypointIdx: 0,
-                  targetIncidentId: exitRegKey,
-                }
+                ...r,
+                availability: 'en_route' as const,
+                targetPosition: destPt,
+                walkPath,
+                walkWaypointIdx: 0,
+                targetIncidentId: exitRegKey,
+              }
               : r
           );
         }
@@ -1591,13 +1591,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         nextRespondersWithExit = nextRespondersWithExit.map((r) =>
           r.targetIncidentId === exitRegKey
             ? {
-                ...r,
-                availability: 'available' as const,
-                targetPosition: undefined,
-                walkPath: undefined,
-                walkWaypointIdx: undefined,
-                targetIncidentId: undefined,
-              }
+              ...r,
+              availability: 'available' as const,
+              targetPosition: undefined,
+              walkPath: undefined,
+              walkWaypointIdx: undefined,
+              targetIncidentId: undefined,
+            }
             : r
         );
       }
@@ -1650,11 +1650,11 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
     const updatedNotifications =
       newNotifications.length > 0
         ? [
-            ...newNotifications.filter(
-              (nn) => !ws.notifications.some((ex) => ex.dedupeKey === nn.dedupeKey)
-            ),
-            ...ws.notifications,
-          ].slice(0, 40)
+          ...newNotifications.filter(
+            (nn) => !ws.notifications.some((ex) => ex.dedupeKey === nn.dedupeKey)
+          ),
+          ...ws.notifications,
+        ].slice(0, 40)
         : ws.notifications;
 
     const nextWs: EventWorkspaceBundle = {
@@ -1697,14 +1697,14 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextZones = ws.zones.map((z) =>
         z.id === zoneId
           ? {
-              ...z,
-              gateOpen: nextOpen,
-              manualGateClosed: !nextOpen,
-              restrictionOverridden: nextOpen && z.incidentRestricted ? true : z.restrictionOverridden,
-              entryRatePerMin: nextOpen ? z.entryRatePerMin : 0,
-              exitRatePerMin: nextOpen ? z.exitRatePerMin : 0,
-              lastUpdatedIso: nowIso,
-            }
+            ...z,
+            gateOpen: nextOpen,
+            manualGateClosed: !nextOpen,
+            restrictionOverridden: nextOpen && z.incidentRestricted ? true : z.restrictionOverridden,
+            entryRatePerMin: nextOpen ? z.entryRatePerMin : 0,
+            exitRatePerMin: nextOpen ? z.exitRatePerMin : 0,
+            lastUpdatedIso: nowIso,
+          }
           : z
       );
       const gateAZone = nextZones.find((z) => z.id === 'gate-a');
@@ -1722,13 +1722,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextLeds = ws.ledDisplays.map((led) =>
         led.zoneId === zoneId
           ? {
-              ...led,
-              message: nextLedMsg,
-              tone: nextTone,
-              isIncidentAlert: false,
-              isCustomNotice: false,
-              updatedAtIso: nowIso,
-            }
+            ...led,
+            message: nextLedMsg,
+            tone: nextTone,
+            isIncidentAlert: false,
+            isCustomNotice: false,
+            updatedAtIso: nowIso,
+          }
           : led
       );
       const newPa = makePaAnnouncement(zoneId, nextLedMsg, nowIso, target.name);
@@ -1823,13 +1823,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextLeds = ws.ledDisplays.map((led) =>
         led.zoneId === zoneId
           ? {
-              ...led,
-              message: nextMsg,
-              tone: nextTone,
-              isIncidentAlert: !nextOverridden,
-              isCustomNotice: false,
-              updatedAtIso: nowIso,
-            }
+            ...led,
+            message: nextMsg,
+            tone: nextTone,
+            isIncidentAlert: !nextOverridden,
+            isCustomNotice: false,
+            updatedAtIso: nowIso,
+          }
           : led
       );
       const newPa = makePaAnnouncement(zoneId, nextMsg, nowIso, target.name);
@@ -1889,13 +1889,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextLeds = ws.ledDisplays.map((led) =>
         led.zoneId === zoneId
           ? {
-              ...led,
-              message: cleanMsg,
-              tone,
-              isCustomNotice: true,
-              isIncidentAlert: tone === 'crimson',
-              updatedAtIso: nowIso,
-            }
+            ...led,
+            message: cleanMsg,
+            tone,
+            isCustomNotice: true,
+            isIncidentAlert: tone === 'crimson',
+            updatedAtIso: nowIso,
+          }
           : led
       );
       const newPa = makePaAnnouncement(zoneId, cleanMsg, nowIso, updatedZoneName);
@@ -1938,11 +1938,11 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextZones = ws.zones.map((z) =>
         z.id === 'main-stage'
           ? {
-              ...z,
-              stageEntryClosed: nextClosed,
-              stageEvacuating: nextClosed ? z.stageEvacuating : false,
-              lastUpdatedIso: nowIso,
-            }
+            ...z,
+            stageEntryClosed: nextClosed,
+            stageEvacuating: nextClosed ? z.stageEvacuating : false,
+            lastUpdatedIso: nowIso,
+          }
           : z
       );
       const gateAOpen = Boolean(nextZones.find((z) => z.id === 'gate-a')?.gateOpen);
@@ -1953,13 +1953,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextLeds = ws.ledDisplays.map((led) =>
         (led.zoneId === 'central-plaza' || led.zoneId === 'main-stage') && !led.isIncidentAlert
           ? {
-              ...led,
-              message: nextMsg,
-              tone: nextClosed ? ('amber' as const) : ('emerald' as const),
-              isIncidentAlert: false,
-              isCustomNotice: false,
-              updatedAtIso: nowIso,
-            }
+            ...led,
+            message: nextMsg,
+            tone: nextClosed ? ('amber' as const) : ('emerald' as const),
+            isIncidentAlert: false,
+            isCustomNotice: false,
+            updatedAtIso: nowIso,
+          }
           : led
       );
       const newPa = makePaAnnouncement('main-stage', nextMsg, nowIso, 'Main Stage');
@@ -2042,15 +2042,15 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         : buildNormalLedMessage({ eventName: ws.event.name, gateAOpen, gateBOpen });
       const nextLeds = ws.ledDisplays.map((led) =>
         (led.zoneId === 'main-stage' || led.zoneId === 'central-plaza' || led.zoneId === 'gate-b') &&
-        !led.isIncidentAlert
+          !led.isIncidentAlert
           ? {
-              ...led,
-              message: evacLedMsg,
-              tone: nextEvac ? ('cyan' as const) : ('emerald' as const),
-              isIncidentAlert: false,
-              isCustomNotice: false,
-              updatedAtIso: nowIso,
-            }
+            ...led,
+            message: evacLedMsg,
+            tone: nextEvac ? ('cyan' as const) : ('emerald' as const),
+            isIncidentAlert: false,
+            isCustomNotice: false,
+            updatedAtIso: nowIso,
+          }
           : led
       );
       const paText = nextEvac
@@ -2140,12 +2140,12 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextZones = ws.zones.map((z) =>
         z.id === 'vendor-dock'
           ? {
-              ...z,
-              stallsRelocated: relocated,
-              center: targetCenter,
-              polygon: targetPolygon,
-              lastUpdatedIso: nowIso,
-            }
+            ...z,
+            stallsRelocated: relocated,
+            center: targetCenter,
+            polygon: targetPolygon,
+            lastUpdatedIso: nowIso,
+          }
           : z
       );
       const zoneById = new Map(nextZones.map((z) => [z.id, z]));
@@ -2176,12 +2176,12 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextResources = ws.resources.map((res) =>
         res.currentZoneId === 'vendor-dock' && res.availability !== 'on_site'
           ? {
-              ...res,
-              position: {
-                x: res.position.x,
-                z: res.position.z + dz,
-              },
-            }
+            ...res,
+            position: {
+              x: res.position.x,
+              z: res.position.z + dz,
+            },
+          }
           : res
       );
       const nextMsg = relocated
@@ -2190,13 +2190,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextLeds = ws.ledDisplays.map((led) =>
         led.zoneId === 'vendor-dock' && !led.isIncidentAlert
           ? {
-              ...led,
-              message: nextMsg,
-              tone: relocated ? ('amber' as const) : ('emerald' as const),
-              isIncidentAlert: false,
-              isCustomNotice: false,
-              updatedAtIso: nowIso,
-            }
+            ...led,
+            message: nextMsg,
+            tone: relocated ? ('amber' as const) : ('emerald' as const),
+            isIncidentAlert: false,
+            isCustomNotice: false,
+            updatedAtIso: nowIso,
+          }
           : led
       );
       const newPa = makePaAnnouncement('vendor-dock', nextMsg, nowIso, 'Food & Water Stalls');
@@ -2232,8 +2232,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         auditEvents: [...ws.auditEvents, audit],
         operatorTimeline: relocated
           ? appendOperatorAction(ws, s.simElapsedSec, 'STALLS_RELOCATED', nowIso, {
-              zoneId: 'vendor-dock',
-            })
+            zoneId: 'vendor-dock',
+          })
           : ws.operatorTimeline,
       };
     }, true);
@@ -2334,20 +2334,20 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const blockNotifs: OperationalNotification[] =
         nextStatus === 'blocked'
           ? [
-              {
-                id: nextUniqueId(`notif-block-${routeId}`),
-                eventId: ws.event.id,
-                type: 'route_blockage',
-                priority: 'critical',
-                title: `Route Blocked: ${route.name}`,
-                message: `Route marked blocked. Routing engine excluded this corridor and updated active responders.`,
-                relatedEntityId: routeId,
-                relatedModule: 'resources',
-                timestampIso: nowIso,
-                read: false,
-                dedupeKey: `block-${routeId}-${Date.now()}`,
-              },
-            ]
+            {
+              id: nextUniqueId(`notif-block-${routeId}`),
+              eventId: ws.event.id,
+              type: 'route_blockage',
+              priority: 'critical',
+              title: `Route Blocked: ${route.name}`,
+              message: `Route marked blocked. Routing engine excluded this corridor and updated active responders.`,
+              relatedEntityId: routeId,
+              relatedModule: 'resources',
+              timestampIso: nowIso,
+              read: false,
+              dedupeKey: `block-${routeId}-${Date.now()}`,
+            },
+          ]
           : [];
       return {
         ...ws,
@@ -2535,10 +2535,10 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             const updatedIncidents = curr.incidents.map((inc) =>
               inc.id === existingActive.id
                 ? {
-                    ...inc,
-                    notes: [...inc.notes, noteLine],
-                    updatedAtIso: nowIso,
-                  }
+                  ...inc,
+                  notes: [...inc.notes, noteLine],
+                  updatedAtIso: nowIso,
+                }
                 : inc
             );
             const audit = createAuditRecord({
@@ -2646,13 +2646,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
           const nextLeds = curr.ledDisplays.map((led) =>
             led.zoneId === zone.id
               ? {
-                  ...led,
-                  message: incidentLedMsg,
-                  tone: 'crimson' as const,
-                  isIncidentAlert: true,
-                  isCustomNotice: false,
-                  updatedAtIso: nowIso,
-                }
+                ...led,
+                message: incidentLedMsg,
+                tone: 'crimson' as const,
+                isIncidentAlert: true,
+                isCustomNotice: false,
+                updatedAtIso: nowIso,
+              }
               : led
           );
           const newPa = makePaAnnouncement(zone.id, incidentLedMsg, nowIso, zone.name);
@@ -2750,8 +2750,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         title: shouldAutoDispatch
           ? `Pin Dropped & Volunteer Sent to ${zone.name}`
           : parsed.requiresHumanReview
-          ? `New Report Logged (${zone.name})`
-          : `Issue Added at ${zone.name}`,
+            ? `New Report Logged (${zone.name})`
+            : `Issue Added at ${zone.name}`,
         detail: newIncident.translatedMessage,
       });
       return newIncident;
@@ -2774,8 +2774,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const updatedInc =
         target.status === 'reported'
           ? applyIncidentTransition(target, 'triaged', s.session.uid, s.session.role, nowIso, {
-              note: 'Human coordinator confirmed zone & triage classification.',
-            })
+            note: 'Human coordinator confirmed zone & triage classification.',
+          })
           : { ...target, updatedAtIso: nowIso };
       updatedInc.requiresHumanReview = false;
       updatedInc.reviewReasons = [];
@@ -2820,8 +2820,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const prepped =
         incident.status === 'reported'
           ? applyIncidentTransition(incident, 'triaged', s.session.uid, s.session.role, nowIso, {
-              note: 'Auto-triaged on coordinator assignment.',
-            })
+            note: 'Auto-triaged on coordinator assignment.',
+          })
           : incident;
 
       const assignment = createAssignmentRecord({
@@ -2901,10 +2901,10 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
           if (a.id !== inc.assignmentId) return a;
           const mappedStatus =
             nextStatus === 'acknowledged' ||
-            nextStatus === 'en_route' ||
-            nextStatus === 'on_scene' ||
-            nextStatus === 'resolved' ||
-            nextStatus === 'cancelled'
+              nextStatus === 'en_route' ||
+              nextStatus === 'on_scene' ||
+              nextStatus === 'resolved' ||
+              nextStatus === 'cancelled'
               ? nextStatus
               : a.status;
           const ackSec =
@@ -3026,13 +3026,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             nextLeds = ws.ledDisplays.map((led) =>
               led.zoneId === destZone.id
                 ? {
-                    ...led,
-                    message: resolvedLedMsg,
-                    tone: 'emerald' as const,
-                    isIncidentAlert: false,
-                    isCustomNotice: false,
-                    updatedAtIso: nowIso,
-                  }
+                  ...led,
+                  message: resolvedLedMsg,
+                  tone: 'emerald' as const,
+                  isIncidentAlert: false,
+                  isCustomNotice: false,
+                  updatedAtIso: nowIso,
+                }
                 : led
             );
             nextPa = [
@@ -3107,10 +3107,10 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
           nextStatus === 'resolved'
             ? 'Issue marked Fixed — Area Reopened'
             : nextStatus === 'en_route'
-            ? 'Volunteer walking to pin'
-            : nextStatus === 'on_scene'
-            ? 'Volunteer arrived on site'
-            : `Updated to ${nextStatus.replace('_', ' ')}`;
+              ? 'Volunteer walking to pin'
+              : nextStatus === 'on_scene'
+                ? 'Volunteer arrived on site'
+                : `Updated to ${nextStatus.replace('_', ' ')}`;
         s.pushToast({ tone: 'success', title: plainStatus });
       }
     } catch (err) {
@@ -3177,16 +3177,16 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         (led.zoneId === approved.zoneId ||
           led.zoneId === 'central-plaza' ||
           (approved.zoneId === 'main-stage' && led.zoneId === 'gate-b')) &&
-        !led.isIncidentAlert
+          !led.isIncidentAlert
           ? {
-              ...led,
-              message: ledMsg,
-              tone: 'cyan' as const,
-              isIncidentAlert: false,
-              isCustomNotice: false,
-              updatedAtIso: nowIso,
-              sourceInterventionId: approved.id,
-            }
+            ...led,
+            message: ledMsg,
+            tone: 'cyan' as const,
+            isIncidentAlert: false,
+            isCustomNotice: false,
+            updatedAtIso: nowIso,
+            sourceInterventionId: approved.id,
+          }
           : led
       );
 
@@ -3300,8 +3300,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const nextZones =
         target.zoneId === 'main-stage'
           ? ws.zones.map((z) =>
-              z.id === 'main-stage' ? { ...z, stageEvacuating: false, stageEntryClosed: false } : z
-            )
+            z.id === 'main-stage' ? { ...z, stageEvacuating: false, stageEntryClosed: false } : z
+          )
           : ws.zones;
       const audit = createAuditRecord({
         id: nextUniqueId('audit'),
@@ -3326,13 +3326,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         ledDisplays: ws.ledDisplays.map((led) =>
           led.sourceInterventionId === interventionId
             ? {
-                ...led,
-                message: normalMsg,
-                tone: 'emerald',
-                isIncidentAlert: false,
-                isCustomNotice: false,
-                updatedAtIso: nowIso,
-              }
+              ...led,
+              message: normalMsg,
+              tone: 'emerald',
+              isIncidentAlert: false,
+              isCustomNotice: false,
+              updatedAtIso: nowIso,
+            }
             : led
         ),
         paAnnouncements: [
@@ -3693,10 +3693,10 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         status: !hasValidFirebaseConfig()
           ? 'unavailable'
           : s.session.isDemo
-          ? 'available'
-          : 'connected',
+            ? 'available'
+            : 'connected',
         detail: s.session.isDemo
-          ? 'Configured in firebase-applet-config.json; currently running Demo Session.'
+          ? 'Configured via environment variables; currently running Demo Session.'
           : `Signed in as ${s.session.email} (${s.session.emailVerified ? 'Verified' : 'Unverified'})`,
         setupSteps: [
           'Provisioned via Google AI Studio Firebase RPC.',
@@ -3709,10 +3709,10 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         status: isOffline
           ? 'unavailable'
           : s.firestoreReachable
-          ? s.session.isDemo
-            ? 'available'
-            : 'connected'
-          : 'error',
+            ? s.session.isDemo
+              ? 'available'
+              : 'connected'
+            : 'error',
         detail: s.firestoreReachable
           ? 'Firestore database reachable with Eight Pillars rules deployed.'
           : 'Firestore unreachable or offline.',
@@ -3727,20 +3727,20 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         status: isOffline
           ? 'unavailable'
           : s.geminiStatus === 'verified'
-          ? 'connected'
-          : s.geminiStatus === 'configured'
-          ? 'configured'
-          : s.geminiStatus === 'error'
-          ? 'error'
-          : 'unavailable',
+            ? 'connected'
+            : s.geminiStatus === 'configured'
+              ? 'configured'
+              : s.geminiStatus === 'error'
+                ? 'error'
+                : 'unavailable',
         detail:
           s.geminiStatus === 'verified'
             ? 'Server-side @google/genai verified live for multilingual parsing.'
             : s.geminiStatus === 'configured'
-            ? 'GEMINI_API_KEY configured on server (unverified live call yet); local parser fallback ready.'
-            : s.geminiStatus === 'error'
-            ? 'Last live Gemini call failed; deterministic local parser fallback active.'
-            : 'GEMINI_API_KEY missing or unset; deterministic local parser fallback active.',
+              ? 'GEMINI_API_KEY configured on server (unverified live call yet); local parser fallback ready.'
+              : s.geminiStatus === 'error'
+                ? 'Last live Gemini call failed; deterministic local parser fallback active.'
+                : 'GEMINI_API_KEY missing or unset; deterministic local parser fallback active.',
         setupSteps: [
           'Set GEMINI_API_KEY in AI Studio Secrets panel.',
           'Submit a field report to verify live server extraction.',
@@ -3905,14 +3905,14 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         mobilePreviewOpen: pre?.mobilePreviewOpen ?? false,
         agents: targetWs
           ? syncAgentsWithZones(
-              [],
-              targetWs.zones,
-              targetWs.routes,
-              targetWs.event.representationRatio,
-              targetWs.event.simSeed,
-              0.1,
-              targetWs.interventions
-            )
+            [],
+            targetWs.zones,
+            targetWs.routes,
+            targetWs.event.representationRatio,
+            targetWs.event.simSeed,
+            0.1,
+            targetWs.interventions
+          )
           : prev.agents,
         judgeDemo: {
           active: false,
@@ -4016,15 +4016,15 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             const nextZones = curr.zones.map((z) =>
               z.id === 'gate-a'
                 ? {
-                    ...z,
-                    activeIncidentIds: [incId],
-                    incidentRestricted: true,
-                    restrictionOverridden: false,
-                    gateOpen: false,
-                    entryRatePerMin: 0,
-                    exitRatePerMin: 0,
-                    lastUpdatedIso: nowIso,
-                  }
+                  ...z,
+                  activeIncidentIds: [incId],
+                  incidentRestricted: true,
+                  restrictionOverridden: false,
+                  gateOpen: false,
+                  entryRatePerMin: 0,
+                  exitRatePerMin: 0,
+                  lastUpdatedIso: nowIso,
+                }
                 : z
             );
             const gateBZone = nextZones.find((z) => z.id === 'gate-b');
@@ -4036,13 +4036,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             const nextLeds = curr.ledDisplays.map((led) =>
               led.zoneId === 'gate-a'
                 ? {
-                    ...led,
-                    message: incidentLedMsg,
-                    tone: 'crimson' as const,
-                    isIncidentAlert: true,
-                    isCustomNotice: false,
-                    updatedAtIso: nowIso,
-                  }
+                  ...led,
+                  message: incidentLedMsg,
+                  tone: 'crimson' as const,
+                  isIncidentAlert: true,
+                  isCustomNotice: false,
+                  updatedAtIso: nowIso,
+                }
                 : led
             );
             const newPa = makePaAnnouncement('gate-a', incidentLedMsg, nowIso, gateA.name);
