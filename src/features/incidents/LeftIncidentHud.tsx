@@ -122,7 +122,7 @@ export const LeftIncidentHud: React.FC = () => {
 
   if (!leftHudOpen) {
     return (
-      <div className="no-print absolute left-3 top-3 z-20 max-w-[calc(50%-18px)]">
+      <div className="no-print absolute left-3 top-3 z-20 pointer-events-auto max-w-[calc(50%-18px)]">
         <button
           type="button"
           onClick={() => {
@@ -256,22 +256,21 @@ export const LeftIncidentHud: React.FC = () => {
               inc.status === 'resolved'
                 ? 3
                 : inc.status === 'on_scene'
-                ? 2
-                : inc.status === 'en_route'
-                ? 1
-                : inc.status === 'assigned' || inc.status === 'acknowledged'
-                ? 0
-                : -1;
+                  ? 2
+                  : inc.status === 'en_route'
+                    ? 1
+                    : inc.status === 'assigned' || inc.status === 'acknowledged'
+                      ? 0
+                      : -1;
 
             return (
               <div
                 key={inc.id}
                 onClick={() => focusIncidentOnMap(inc)}
-                className={`p-3 rounded-xl border cursor-pointer transition-colors space-y-2 ${
-                  isSelected
+                className={`p-3 rounded-xl border cursor-pointer transition-colors space-y-2 ${isSelected
                     ? 'bg-slate-800/90 border-cyan-400/60'
                     : 'bg-slate-900/60 hover:bg-slate-800/70 border-white/10'
-                }`}
+                  }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -299,8 +298,8 @@ export const LeftIncidentHud: React.FC = () => {
                         stepIndex === 1
                           ? 'text-cyan-300 font-semibold'
                           : stepIndex > 1
-                          ? 'text-emerald-300'
-                          : 'text-slate-400'
+                            ? 'text-emerald-300'
+                            : 'text-slate-400'
                       }
                     >
                       Walking to {zoneShort}
@@ -311,8 +310,8 @@ export const LeftIncidentHud: React.FC = () => {
                         stepIndex === 2
                           ? 'text-emerald-300 font-semibold'
                           : stepIndex > 2
-                          ? 'text-emerald-300'
-                          : 'text-slate-400'
+                            ? 'text-emerald-300'
+                            : 'text-slate-400'
                       }
                     >
                       Helping
@@ -380,15 +379,15 @@ export const LeftIncidentHud: React.FC = () => {
                       inc.status === 'acknowledged' ||
                       inc.status === 'en_route' ||
                       inc.status === 'on_scene') && (
-                      <button
-                        type="button"
-                        onClick={() => handleMarkFixed(inc)}
-                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-semibold"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Mark Fixed</span>
-                      </button>
-                    )}
+                        <button
+                          type="button"
+                          onClick={() => handleMarkFixed(inc)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-semibold"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Mark Fixed</span>
+                        </button>
+                      )}
                   </div>
                 )}
               </div>
@@ -407,23 +406,22 @@ export const LeftIncidentHud: React.FC = () => {
               >
                 <span className="text-slate-200 truncate">{r.name.split('(')[0].trim()}</span>
                 <span
-                  className={`font-medium shrink-0 ${
-                    r.availability === 'en_route'
+                  className={`font-medium shrink-0 ${r.availability === 'en_route'
                       ? 'text-cyan-300'
                       : r.availability === 'on_scene'
-                      ? 'text-emerald-300'
-                      : r.availability === 'assigned'
-                      ? 'text-amber-300'
-                      : 'text-emerald-400'
-                  }`}
+                        ? 'text-emerald-300'
+                        : r.availability === 'assigned'
+                          ? 'text-amber-300'
+                          : 'text-emerald-400'
+                    }`}
                 >
                   {r.availability === 'en_route'
                     ? 'Walking to pin'
                     : r.availability === 'on_scene'
-                    ? 'Helping'
-                    : r.availability === 'assigned'
-                    ? 'Assigned'
-                    : 'On Duty'}
+                      ? 'Helping'
+                      : r.availability === 'assigned'
+                        ? 'Assigned'
+                        : 'On Duty'}
                 </span>
               </div>
             ))}
