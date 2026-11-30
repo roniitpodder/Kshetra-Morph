@@ -6,7 +6,17 @@ import {
   getFirestore,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+  firestoreDatabaseId:
+    import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID,
+};
 
 export enum OperationType {
   CREATE = 'create',
@@ -41,10 +51,10 @@ let authInstance: Auth | null = null;
 export function hasValidFirebaseConfig(): boolean {
   return Boolean(
     firebaseConfig &&
-      firebaseConfig.projectId &&
-      firebaseConfig.projectId !== 'remixed-project-id' &&
-      firebaseConfig.apiKey &&
-      firebaseConfig.firestoreDatabaseId
+    firebaseConfig.projectId &&
+    firebaseConfig.projectId !== 'remixed-project-id' &&
+    firebaseConfig.apiKey &&
+    firebaseConfig.firestoreDatabaseId
   );
 }
 
