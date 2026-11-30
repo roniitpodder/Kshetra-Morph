@@ -77,41 +77,36 @@ export function createKshetraServerApp(options: ServerAppOptions = {}) {
     projectId: string;
     firestoreDatabaseId: string;
   }
+
   let cachedFirebaseConfig: CachedFirebaseCfg | null | undefined;
+
   function getFirebaseConfig(): CachedFirebaseCfg | null {
-    if (cachedFirebaseConfig !== undefined) return cachedFirebaseConfig;
-    try {
-      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-      if (!fs.existsSync(cfgPath)) {
-        cachedFirebaseConfig = null;
-        return null;
-      }
-      const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-        apiKey?: string;
-        projectId?: string;
-        firestoreDatabaseId?: string;
-      };
-      if (
-        typeof raw.apiKey === 'string' &&
-        raw.apiKey.length > 10 &&
-        typeof raw.projectId === 'string' &&
-        raw.projectId !== 'remixed-project-id' &&
-        typeof raw.firestoreDatabaseId === 'string' &&
-        raw.firestoreDatabaseId.length > 0
-      ) {
-        cachedFirebaseConfig = {
-          apiKey: raw.apiKey,
-          projectId: raw.projectId,
-          firestoreDatabaseId: raw.firestoreDatabaseId,
-        };
-      } else {
-        cachedFirebaseConfig = null;
-      }
+    if (cachedFirebaseConfig !== undefined) {
       return cachedFirebaseConfig;
-    } catch {
-      cachedFirebaseConfig = null;
-      return null;
     }
+
+    const apiKey = process.env.VITE_FIREBASE_API_KEY?.trim();
+    const projectId = process.env.VITE_FIREBASE_PROJECT_ID?.trim();
+    const firestoreDatabaseId =
+      process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID?.trim() ||
+      '(default)';
+
+    if (
+      apiKey &&
+      apiKey.length > 10 &&
+      projectId &&
+      projectId !== 'remixed-project-id'
+    ) {
+      cachedFirebaseConfig = {
+        apiKey,
+        projectId,
+        firestoreDatabaseId,
+      };
+    } else {
+      cachedFirebaseConfig = null;
+    }
+
+    return cachedFirebaseConfig;
   }
 
   const verifiedTokenCache = new Map<string, VerifiedFirebaseIdentity & { expiresAt: number }>();
