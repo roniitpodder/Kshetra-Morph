@@ -170,7 +170,7 @@ export const RightCrowdHud: React.FC = () => {
   return (
     <aside
       aria-label="Selected Area Controls"
-      className="no-print w-full md:w-[320px] max-h-full hud-surface rounded-2xl flex flex-col overflow-hidden pointer-events-auto"
+      className="no-print fixed right-3 top-[88px] bottom-14 z-50 w-[calc(100%-24px)] md:w-[320px] hud-surface rounded-2xl flex flex-col overflow-hidden pointer-events-auto"
     >
       {/* Header */}
       <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
