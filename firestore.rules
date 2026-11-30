@@ -1,0 +1,496 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHexSha256(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isEventOwner(eventId) {
+      return isVerified() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/events/$(eventId)) &&
+         get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid)
+      );
+    }
+
+    function isEventOwnerAfter(eventId) {
+      return isVerified() && (
+        isAdmin() ||
+        (existsAfter(/databases/$(database)/documents/events/$(eventId)) &&
+         getAfter(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid)
+      );
+    }
+
+    function eventOwnerUidAfter(eventId) {
+      return getAfter(/databases/$(database)/documents/events/$(eventId)).data.ownerId;
+    }
+
+    function isEventMember(eventId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/events/$(eventId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/events/$(eventId)/members/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/events/$(eventId)/members/$(request.auth.uid)).data.eventId == eventId;
+    }
+
+    function isEventCoordinatorMember(eventId) {
+      return isEventMember(eventId) &&
+        get(/databases/$(database)/documents/events/$(eventId)/members/$(request.auth.uid)).data.role == 'coordinator';
+    }
+
+    function isAuthorizedReportingChannel(eventId, channelId) {
+      return isVerified() &&
+        isValidId(channelId) &&
+        exists(/databases/$(database)/documents/events/$(eventId)/reportingChannels/$(channelId)) &&
+        get(/databases/$(database)/documents/events/$(eventId)/reportingChannels/$(channelId)).data.eventId == eventId &&
+        get(/databases/$(database)/documents/events/$(eventId)/reportingChannels/$(channelId)).data.enabled == true &&
+        (
+          get(/databases/$(database)/documents/events/$(eventId)/reportingChannels/$(channelId)).data.authorizedUid == request.auth.uid ||
+          get(/databases/$(database)/documents/events/$(eventId)/reportingChannels/$(channelId)).data.authorizedUid == '*'
+        );
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'assignedZoneId', 'preferredLanguage', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['volunteer', 'viewer', 'coordinator'] &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'updatedAt']) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['id', 'name', 'venueName', 'ownerId', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'eventType', 'venueName', 'city', 'ownerId', 'status', 'warningThresholdPct', 'interventionThresholdPct', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.venueName is string && data.venueName.size() >= 2 && data.venueName.size() <= 160 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.status in ['planning', 'live', 'completed'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidIncident(data) {
+      return data.keys().hasAll(['id', 'eventId', 'ownerId', 'title', 'originalMessage', 'category', 'severity', 'status', 'reportedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'eventId', 'ownerId', 'channelId', 'title', 'originalMessage', 'translatedMessage', 'detectedLanguage', 'category', 'zoneId', 'severity', 'status', 'assignedResponderId', 'reportedByUid', 'resolutionNotes', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.eventId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.originalMessage is string && data.originalMessage.size() >= 1 && data.originalMessage.size() <= 2000 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
+        data.severity in ['low', 'medium', 'high', 'critical'] &&
+        data.status in ['reported', 'triaged', 'assigned', 'acknowledged', 'en_route', 'on_scene', 'resolved', 'closed', 'cancelled'] &&
+        data.reportedByUid is string && data.reportedByUid.size() >= 1 && data.reportedByUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidIncidentTransition(fromStatus, toStatus) {
+      return fromStatus != toStatus && (
+        (fromStatus == 'reported' && toStatus in ['triaged', 'assigned', 'cancelled']) ||
+        (fromStatus == 'triaged' && toStatus in ['assigned', 'cancelled']) ||
+        (fromStatus == 'assigned' && toStatus in ['acknowledged', 'triaged', 'cancelled']) ||
+        (fromStatus == 'acknowledged' && toStatus in ['en_route', 'assigned', 'cancelled']) ||
+        (fromStatus == 'en_route' && toStatus in ['on_scene', 'assigned', 'cancelled']) ||
+        (fromStatus == 'on_scene' && toStatus in ['resolved', 'assigned', 'cancelled']) ||
+        (fromStatus == 'resolved' && toStatus in ['closed', 'triaged']) ||
+        (fromStatus == 'closed' && toStatus in ['triaged']) ||
+        (fromStatus == 'cancelled' && toStatus in ['triaged'])
+      );
+    }
+
+    function isValidFieldMessage(data) {
+      return data.keys().hasAll(['id', 'eventId', 'ownerId', 'channel', 'originalText', 'senderUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'eventId', 'ownerId', 'channel', 'channelId', 'originalText', 'translatedText', 'detectedLanguage', 'senderUid', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.eventId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.channel in ['manual_text', 'voice_note', 'photo_report', 'volunteer_pwa', 'whatsapp_virtual', 'sms_virtual'] &&
+        data.originalText is string && data.originalText.size() >= 1 && data.originalText.size() <= 2000 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidAssignment(data) {
+      return data.keys().hasAll(['id', 'eventId', 'ownerId', 'incidentId', 'responderId', 'status', 'slaDeadlineMs', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'eventId', 'ownerId', 'incidentId', 'responderId', 'assignedUid', 'status', 'slaDeadlineMs', 'acknowledgedAtIso', 'resolvedAtIso', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.eventId) &&
+        isValidId(data.incidentId) &&
+        isValidId(data.responderId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.status in ['assigned', 'acknowledged', 'en_route', 'on_scene', 'resolved', 'cancelled'] &&
+        data.slaDeadlineMs is number && data.slaDeadlineMs > 0 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidAssignmentTransition(fromStatus, toStatus) {
+      return fromStatus != toStatus && (
+        (fromStatus == 'assigned' && toStatus in ['acknowledged', 'en_route', 'cancelled']) ||
+        (fromStatus == 'acknowledged' && toStatus in ['en_route', 'on_scene', 'cancelled']) ||
+        (fromStatus == 'en_route' && toStatus in ['on_scene', 'cancelled']) ||
+        (fromStatus == 'on_scene' && toStatus in ['resolved', 'cancelled'])
+      );
+    }
+
+    function isValidAuditEvent(data) {
+      return data.keys().hasAll(['id', 'eventId', 'ownerId', 'sequence', 'actorId', 'actorRole', 'action', 'entityType', 'entityId', 'previousState', 'newState', 'prevHash', 'hash', 'timestampIso']) &&
+        data.keys().hasOnly(['id', 'eventId', 'ownerId', 'sequence', 'actorId', 'actorRole', 'action', 'entityType', 'entityId', 'previousState', 'newState', 'prevHash', 'hash', 'timestampIso', 'timestamp']) &&
+        isValidId(data.id) &&
+        isValidId(data.eventId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.sequence is int && data.sequence >= 1 &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.actorRole in ['coordinator', 'volunteer', 'viewer', 'system'] &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
+        data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.previousState is string && data.previousState.size() <= 400 &&
+        data.newState is string && data.newState.size() <= 400 &&
+        isValidHexSha256(data.prevHash) &&
+        isValidHexSha256(data.hash) &&
+        data.timestampIso is string && data.timestampIso.size() <= 64;
+    }
+
+    // Connection check document (read-only ping)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admins registry (admin-only reads/writes)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid;
+      allow list, create, update, delete: if isAdmin();
+    }
+
+    // Users collection (prevent self-escalation of role to coordinator)
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        (incoming().role != 'coordinator' || isAdmin());
+      allow update: if isVerified() && isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        (
+          isAdmin() ||
+          (request.auth.uid == userId &&
+           incoming().role == existing().role &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'updatedAt']))
+        );
+      allow delete: if isVerified() && (request.auth.uid == userId || isAdmin());
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && request.auth.uid == userId;
+        allow list: if false;
+        allow create, update: if isVerified() && request.auth.uid == userId && isValidPrivateInfo(incoming());
+        allow delete: if isVerified() && request.auth.uid == userId;
+      }
+    }
+
+    // Events root
+    match /events/{eventId} {
+      allow get: if isSignedIn() && (existing().ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(eventId) && isValidEvent(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == eventId;
+      allow update: if isVerified() && isValidId(eventId) && isValidEvent(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        isEventOwner(eventId);
+      allow delete: if isAdmin();
+
+      // Authorized Event Members Registry
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && (isEventOwner(eventId) || request.auth.uid == memberUid);
+        allow list: if isVerified() && (isEventOwner(eventId) || resource.data.uid == request.auth.uid);
+        allow create, update: if isEventOwnerAfter(eventId) && isValidId(memberUid) &&
+          incoming().uid == memberUid &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId) &&
+          incoming().role in ['coordinator', 'volunteer', 'viewer'] &&
+          incoming().status in ['active', 'revoked'];
+        allow delete: if isEventOwner(eventId);
+      }
+
+      // Explicitly Authorized Reporting Channels Registry
+      match /reportingChannels/{channelId} {
+        allow get: if isSignedIn() && (isEventOwner(eventId) || existing().authorizedUid == request.auth.uid);
+        allow list: if isVerified() && (isEventOwner(eventId) || resource.data.authorizedUid == request.auth.uid);
+        allow create, update: if isEventOwnerAfter(eventId) && isValidId(channelId) &&
+          incoming().id == channelId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId) &&
+          incoming().channelType in ['whatsapp_virtual', 'sms_virtual', 'volunteer_pwa', 'manual_text', 'kiosk'] &&
+          incoming().enabled is bool;
+        allow delete: if isEventOwner(eventId);
+      }
+
+      // Event Zones
+      match /zones/{zoneId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create, update: if isEventOwnerAfter(eventId) && isValidId(zoneId) &&
+          incoming().id == zoneId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isAdmin();
+      }
+
+      // Event Routes
+      match /routes/{routeId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create, update: if isEventOwnerAfter(eventId) && isValidId(routeId) &&
+          incoming().id == routeId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isAdmin();
+      }
+
+      // Incidents (require event membership or authorized reporting channel; enforce transition machine)
+      match /incidents/{incidentId} {
+        allow get: if isSignedIn() && (
+          isEventOwner(eventId) ||
+          isEventCoordinatorMember(eventId) ||
+          existing().reportedByUid == request.auth.uid ||
+          existing().assignedResponderId == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          resource.data.reportedByUid == request.auth.uid ||
+          resource.data.assignedResponderId == request.auth.uid ||
+          isEventMember(eventId) ||
+          isAdmin()
+        );
+        allow create: if isVerified() && isValidId(incidentId) && isValidIncident(incoming()) &&
+          incoming().id == incidentId &&
+          incoming().eventId == eventId &&
+          existsAfter(/databases/$(database)/documents/events/$(eventId)) &&
+          incoming().ownerId == eventOwnerUidAfter(eventId) &&
+          incoming().reportedByUid == request.auth.uid &&
+          (
+            isEventOwnerAfter(eventId) ||
+            isEventCoordinatorMember(eventId) ||
+            (
+              (
+                isEventMember(eventId) ||
+                ('channelId' in incoming() && isAuthorizedReportingChannel(eventId, incoming().channelId))
+              ) &&
+              incoming().status in ['reported', 'triaged'] &&
+              (!('assignedResponderId' in incoming()) || incoming().assignedResponderId == '')
+            )
+          );
+        allow update: if isVerified() && isValidId(incidentId) && isValidIncident(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().eventId == existing().eventId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().reportedByUid == existing().reportedByUid &&
+          existing().status != 'closed' &&
+          (
+            (
+              (isEventOwner(eventId) || isEventCoordinatorMember(eventId)) &&
+              (incoming().status == existing().status || isValidIncidentTransition(existing().status, incoming().status))
+            ) ||
+            (
+              existing().assignedResponderId == request.auth.uid &&
+              isValidIncidentTransition(existing().status, incoming().status) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNotes', 'updatedAt']) &&
+              (!(incoming().status in ['resolved', 'closed']) ||
+                ('resolutionNotes' in incoming() && incoming().resolutionNotes is string && incoming().resolutionNotes.size() >= 4))
+            )
+          );
+        allow delete: if isAdmin();
+      }
+
+      // Responders
+      match /responders/{responderId} {
+        allow get: if isSignedIn() && (isEventOwner(eventId) || isEventMember(eventId) || existing().assignedUid == request.auth.uid);
+        allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.assignedUid == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create, update: if (isEventOwnerAfter(eventId) || isEventCoordinatorMember(eventId)) && isValidId(responderId) &&
+          incoming().id == responderId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isAdmin();
+      }
+
+      // Assignments (validated transition machine + terminal state lock + cross-event isolation)
+      match /assignments/{assignmentId} {
+        allow get: if isSignedIn() && (isEventOwner(eventId) || isEventCoordinatorMember(eventId) || existing().assignedUid == request.auth.uid);
+        allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.assignedUid == request.auth.uid || isEventCoordinatorMember(eventId) || isAdmin());
+        allow create: if (isEventOwnerAfter(eventId) || isEventCoordinatorMember(eventId)) &&
+          isValidId(assignmentId) &&
+          isValidAssignment(incoming()) &&
+          incoming().id == assignmentId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId) &&
+          incoming().status == 'assigned' &&
+          exists(/databases/$(database)/documents/events/$(eventId)/incidents/$(incoming().incidentId));
+        allow update: if isVerified() && isValidId(assignmentId) &&
+          isValidAssignment(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().eventId == existing().eventId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().incidentId == existing().incidentId &&
+          incoming().responderId == existing().responderId &&
+          incoming().createdAt == existing().createdAt &&
+          existing().status != 'resolved' &&
+          existing().status != 'cancelled' &&
+          isValidAssignmentTransition(existing().status, incoming().status) &&
+          (
+            isEventOwner(eventId) ||
+            isEventCoordinatorMember(eventId) ||
+            (existing().assignedUid == request.auth.uid &&
+             incoming().assignedUid == existing().assignedUid &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acknowledgedAtIso', 'resolvedAtIso', 'updatedAt']))
+          );
+        allow delete: if isAdmin();
+      }
+
+      // Interventions (coordinator approval only)
+      match /interventions/{interventionId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create, update: if (isEventOwnerAfter(eventId) || isEventCoordinatorMember(eventId)) &&
+          isValidId(interventionId) &&
+          incoming().id == interventionId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isAdmin();
+      }
+
+      // Resources & micro-bounties
+      match /resources/{resourceId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create, update: if (isEventOwnerAfter(eventId) || isEventCoordinatorMember(eventId)) &&
+          isValidId(resourceId) &&
+          incoming().id == resourceId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isAdmin();
+      }
+
+      // Field Messages (require event membership or explicitly authorized reporting channel; immutable)
+      match /fieldMessages/{messageId} {
+        allow get: if isSignedIn() && (isEventOwner(eventId) || isEventCoordinatorMember(eventId) || existing().senderUid == request.auth.uid);
+        allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.senderUid == request.auth.uid || isEventCoordinatorMember(eventId) || isAdmin());
+        allow create: if isVerified() && isValidId(messageId) &&
+          isValidFieldMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().eventId == eventId &&
+          existsAfter(/databases/$(database)/documents/events/$(eventId)) &&
+          incoming().ownerId == eventOwnerUidAfter(eventId) &&
+          incoming().senderUid == request.auth.uid &&
+          (
+            isEventOwnerAfter(eventId) ||
+            isEventMember(eventId) ||
+            ('channelId' in incoming() && isAuthorizedReportingChannel(eventId, incoming().channelId))
+          );
+        allow update, delete: if false;
+      }
+
+      // Append-only Hash-Chained Audit Ledger (immutable; deterministic seq-N doc IDs + prevHash DB chain)
+      match /auditEvents/{auditId} {
+        allow get: if isEventOwner(eventId) || isEventCoordinatorMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventCoordinatorMember(eventId) || isAdmin());
+        allow create: if isVerified() &&
+          (isEventOwner(eventId) || isEventCoordinatorMember(eventId)) &&
+          isValidAuditEvent(incoming()) &&
+          auditId == 'seq-' + string(incoming().sequence) &&
+          incoming().id == auditId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == get(/databases/$(database)/documents/events/$(eventId)).data.ownerId &&
+          incoming().actorId == request.auth.uid &&
+          (
+            (incoming().sequence == 1 &&
+             incoming().prevHash == '0000000000000000000000000000000000000000000000000000000000000000') ||
+            (incoming().sequence > 1 &&
+             exists(/databases/$(database)/documents/events/$(eventId)/auditEvents/$('seq-' + string(incoming().sequence - 1))) &&
+             incoming().prevHash == get(/databases/$(database)/documents/events/$(eventId)/auditEvents/$('seq-' + string(incoming().sequence - 1))).data.hash)
+          );
+        allow update, delete: if false;
+      }
+
+      // Simulation Snapshots
+      match /simulationSnapshots/{snapshotId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create: if isEventOwnerAfter(eventId) && isValidId(snapshotId) &&
+          incoming().id == snapshotId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow update, delete: if false;
+      }
+
+      // Readiness Checklist
+      match /readiness/{itemId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create, update: if isEventOwnerAfter(eventId) && isValidId(itemId) &&
+          incoming().id == itemId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isAdmin();
+      }
+
+      // Notifications
+      match /notifications/{notificationId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create, update: if isEventOwnerAfter(eventId) && isValidId(notificationId) &&
+          incoming().id == notificationId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isEventOwner(eventId);
+      }
+    }
+  }
+}

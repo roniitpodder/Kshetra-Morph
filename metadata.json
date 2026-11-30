@@ -1,0 +1,6 @@
+{
+  "name": "Kshetra-Morph",
+  "description": "An AI-powered spatial operating system for safer, smarter large-scale institutional events. Sense. Understand. Predict. Act. Learn.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

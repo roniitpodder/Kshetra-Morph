@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="96" fill="#06090F"/>
+  <rect x="24" y="24" width="464" height="464" rx="76" stroke="#1E293B" stroke-width="4"/>
+  <!-- Outer spatial hexagon -->
+  <polygon points="256,68 418,162 418,350 256,444 94,350 94,162" stroke="#22D3EE" stroke-width="14" stroke-linejoin="round" fill="#0B111B"/>
+  <!-- Inner transforming diamond / zone mesh -->
+  <polygon points="256,126 368,256 256,386 144,256" stroke="#10B981" stroke-width="12" stroke-linejoin="round" fill="rgba(16,185,129,0.08)"/>
+  <!-- Connected intelligence nodes -->
+  <line x1="256" y1="68" x2="256" y2="196" stroke="#38BDF8" stroke-width="8" stroke-linecap="round"/>
+  <line x1="256" y1="316" x2="256" y2="444" stroke="#38BDF8" stroke-width="8" stroke-linecap="round"/>
+  <line x1="94" y1="256" x2="196" y2="256" stroke="#38BDF8" stroke-width="8" stroke-linecap="round"/>
+  <line x1="316" y1="256" x2="418" y2="256" stroke="#38BDF8" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="34" fill="#06090F" stroke="#F59E0B" stroke-width="12"/>
+  <circle cx="256" cy="256" r="12" fill="#22D3EE"/>
+</svg>

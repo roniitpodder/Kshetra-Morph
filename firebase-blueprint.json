@@ -1,0 +1,367 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe operator or volunteer profile metadata without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["coordinator", "volunteer", "viewer"] },
+        "assignedZoneId": { "type": "string", "maxLength": 128 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi", "or", "bn"] },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["uid", "displayName", "role", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document stored strictly under users/{userId}/private/info.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Top-level institutional event record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "eventType": { "type": "string", "maxLength": 80 },
+        "venueName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["planning", "live", "completed"] },
+        "warningThresholdPct": { "type": "number" },
+        "interventionThresholdPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "name", "venueName", "ownerId", "status", "createdAt", "updatedAt"]
+    },
+    "Zone": {
+      "title": "Zone",
+      "description": "Venue spatial zone with occupancy capacity and telemetry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "usableAreaSqm": { "type": "number" },
+        "configuredCapacity": { "type": "number" },
+        "currentOccupants": { "type": "number" },
+        "dataSource": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "name", "usableAreaSqm", "configuredCapacity", "currentOccupants", "updatedAt"]
+    },
+    "Route": {
+      "title": "Route",
+      "description": "Walkable, service, or emergency corridor edge connecting zones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "fromZoneId": { "type": "string", "maxLength": 128 },
+        "toZoneId": { "type": "string", "maxLength": 128 },
+        "lengthMeters": { "type": "number" },
+        "capacityPerMin": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "restricted", "blocked"] },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "name", "fromZoneId", "toZoneId", "status", "updatedAt"]
+    },
+    "Incident": {
+      "title": "Incident",
+      "description": "Operational incident record with AI triage and SLA tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "originalMessage": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "translatedMessage": { "type": "string", "maxLength": 2000 },
+        "detectedLanguage": { "type": "string", "enum": ["en", "hi", "or", "bn", "unknown"] },
+        "category": { "type": "string", "maxLength": 64 },
+        "zoneId": { "type": "string", "maxLength": 128 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["reported", "triaged", "assigned", "acknowledged", "en_route", "on_scene", "resolved", "closed", "cancelled"] },
+        "assignedResponderId": { "type": "string", "maxLength": 128 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "resolutionNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "title", "originalMessage", "category", "severity", "status", "reportedByUid", "createdAt", "updatedAt"]
+    },
+    "Responder": {
+      "title": "Responder",
+      "description": "Operational responder or volunteer unit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "roleTitle": { "type": "string", "maxLength": 100 },
+        "availability": { "type": "string", "enum": ["available", "assigned", "en_route", "on_scene", "offline"] },
+        "currentZoneId": { "type": "string", "maxLength": 128 },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "name", "availability", "currentZoneId", "updatedAt"]
+    },
+    "Assignment": {
+      "title": "Assignment",
+      "description": "Incident-to-responder assignment and SLA tracking record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "incidentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "responderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["assigned", "acknowledged", "en_route", "on_scene", "resolved", "cancelled"] },
+        "slaDeadlineMs": { "type": "number" },
+        "acknowledgedAtIso": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "resolvedAtIso": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "incidentId", "responderId", "status", "slaDeadlineMs", "createdAt", "updatedAt"]
+    },
+    "Intervention": {
+      "title": "Intervention",
+      "description": "Human-approved Environment-as-Actuator intervention record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "zoneId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recommendedAction": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["proposed", "approved", "modified", "rejected", "cancelled", "completed", "emergency_stopped"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "zoneId", "recommendedAction", "status", "createdAt", "updatedAt"]
+    },
+    "Resource": {
+      "title": "Resource",
+      "description": "Vendor or operational supply resource with micro-bounty state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 64 },
+        "currentZoneId": { "type": "string", "maxLength": 128 },
+        "availableQuantity": { "type": "number" },
+        "bountyStatus": { "type": "string", "enum": ["idle", "proposed", "offered", "accepted", "en_route", "delivered", "verified"] },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "name", "category", "availableQuantity", "bountyStatus", "updatedAt"]
+    },
+    "FieldMessage": {
+      "title": "FieldMessage",
+      "description": "Incoming multilingual field message from WhatsApp/SMS/PWA/Voice.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["manual_text", "voice_note", "photo_report", "volunteer_pwa", "whatsapp_virtual", "sms_virtual"] },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "originalText": { "type": "string", "maxLength": 2000 },
+        "translatedText": { "type": "string", "maxLength": 2000 },
+        "detectedLanguage": { "type": "string", "enum": ["en", "hi", "or", "bn", "unknown"] },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "channel", "originalText", "senderUid", "createdAt"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Append-only SHA-256 hash-chained audit ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^seq-[0-9]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["coordinator", "volunteer", "viewer", "system"] },
+        "action": { "type": "string", "maxLength": 100 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "previousState": { "type": "string", "maxLength": 400 },
+        "newState": { "type": "string", "maxLength": 400 },
+        "prevHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "hash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "timestampIso": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "timestamp": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "sequence", "actorId", "actorRole", "action", "entityType", "entityId", "previousState", "newState", "prevHash", "hash", "timestampIso"]
+    },
+    "EventMember": {
+      "title": "EventMember",
+      "description": "Authorized event-scoped operator or volunteer membership record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["coordinator", "volunteer", "viewer"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "invitedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["uid", "eventId", "ownerId", "role", "status", "createdAt", "updatedAt"]
+    },
+    "ReportingChannel": {
+      "title": "ReportingChannel",
+      "description": "Explicitly authorized inbound reporting channel for an event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channelType": { "type": "string", "enum": ["whatsapp_virtual", "sms_virtual", "volunteer_pwa", "manual_text", "kiosk"] },
+        "authorizedUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "enabled": { "type": "boolean" },
+        "label": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "channelType", "authorizedUid", "enabled", "createdAt", "updatedAt"]
+    },
+    "SimulationSnapshot": {
+      "title": "SimulationSnapshot",
+      "description": "Sampled crowd simulation state for Counterfactual Replay.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "simTimeSec": { "type": "number" },
+        "seed": { "type": "number" },
+        "timestamp": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "simTimeSec", "seed", "timestamp"]
+    },
+    "ReadinessItem": {
+      "title": "ReadinessItem",
+      "description": "Pre-event readiness checklist item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "completed": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "title", "completed", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Operational alert or system notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "message": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "type", "priority", "message", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-safe operator profile."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly private user PII (email, phone)."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Event root documents."
+    },
+    "/events/{eventId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/EventMember" },
+      "description": "Authorized event-scoped coordinators, volunteers, and viewers."
+    },
+    "/events/{eventId}/reportingChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/ReportingChannel" },
+      "description": "Explicitly authorized inbound reporting channels for an event."
+    },
+    "/events/{eventId}/zones/{zoneId}": {
+      "schema": { "$ref": "#/entities/Zone" },
+      "description": "Event spatial zones."
+    },
+    "/events/{eventId}/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/Route" },
+      "description": "Event walkable, service, and emergency routes."
+    },
+    "/events/{eventId}/incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/Incident" },
+      "description": "Event operational incidents."
+    },
+    "/events/{eventId}/responders/{responderId}": {
+      "schema": { "$ref": "#/entities/Responder" },
+      "description": "Event responders and field squads."
+    },
+    "/events/{eventId}/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/Assignment" },
+      "description": "Responder task assignments and SLAs."
+    },
+    "/events/{eventId}/interventions/{interventionId}": {
+      "schema": { "$ref": "#/entities/Intervention" },
+      "description": "Human-approved Environment-as-Actuator interventions."
+    },
+    "/events/{eventId}/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/Resource" },
+      "description": "Vendors, resources, and micro-bounty dispatches."
+    },
+    "/events/{eventId}/fieldMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/FieldMessage" },
+      "description": "Incoming multilingual field messages."
+    },
+    "/events/{eventId}/auditEvents/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Append-only SHA-256 hash-chained audit ledger."
+    },
+    "/events/{eventId}/simulationSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/SimulationSnapshot" },
+      "description": "Sampled simulation snapshots for counterfactual replay."
+    },
+    "/events/{eventId}/readiness/{itemId}": {
+      "schema": { "$ref": "#/entities/ReadinessItem" },
+      "description": "Pre-event readiness checklist items."
+    },
+    "/events/{eventId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Event operational alerts."
+    }
+  }
+}
