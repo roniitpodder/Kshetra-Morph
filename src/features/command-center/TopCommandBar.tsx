@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Truck,
   User,
 } from 'lucide-react';
 import { BrandMark } from '../../components/BrandMark';
@@ -93,6 +94,10 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
 
   const activeWs = workspaces.find((w) => w.event.id === activeEventId) ?? workspaces[0];
   const unreadCount = activeWs.notifications.filter((n) => !n.read).length;
+  const delayedDeliveriesCount = (activeWs.vendorDeliveries ?? []).filter(
+    (d) => d.status === 'delayed'
+  ).length;
+  const firebaseReadinessMessage = useKshetraStore((s) => s.firebaseReadinessMessage);
 
   return (
     <header
@@ -128,13 +133,14 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
         </div>
       </div>
 
-      {/* Right: Virtual WhatsApp + 90s Judge Demo + More Menu */}
+      {/* Right: Virtual WhatsApp + Vendor Deliveries + 90s Judge Demo + More Menu */}
       <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0 bg-slate-900/80 backdrop-blur-md border border-white/15 rounded-2xl p-1 sm:p-1.5 shadow-lg">
         <button
           type="button"
           onClick={() =>
             setActiveModule(activeModule === 'channels' ? 'command-center' : 'channels')
           }
+          title="Send or simulate multilingual WhatsApp & voice field reports (Simulated inbox, real mic/AI parsing)"
           className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
             activeModule === 'channels'
               ? 'bg-emerald-500 text-slate-950 shadow-sm'
@@ -148,7 +154,31 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
 
         <button
           type="button"
+          onClick={() =>
+            setActiveModule(
+              activeModule === 'vendor-deliveries' ? 'command-center' : 'vendor-deliveries'
+            )
+          }
+          title="Track scheduled vendor trucks, gate arrivals, delays, and safe service reroutes"
+          className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+            activeModule === 'vendor-deliveries'
+              ? 'bg-amber-400 text-slate-950 shadow-sm'
+              : 'bg-slate-800/85 hover:bg-slate-800 border border-amber-400/35 text-amber-200'
+          }`}
+        >
+          <Truck className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden md:inline">Deliveries</span>
+          {delayedDeliveriesCount > 0 && (
+            <span className="min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white inline-flex items-center justify-center tabular-nums">
+              {delayedDeliveriesCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => startJudgeDemo(interfaceLanguage)}
+          title="Run the 90-second automated walkthrough of incidents, vendor reroutes, crowd relief & audit verification"
           className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold whitespace-nowrap transition-colors shadow-sm"
         >
           <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -162,6 +192,7 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
             onClick={() => setMoreMenuOpen((v) => !v)}
             aria-label="More"
             aria-expanded={moreMenuOpen}
+            title="Open notifications, Mobile Volunteer view, Supplies, Replay Lab, Audit Reports & Tech/Service status"
             className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium whitespace-nowrap transition-colors ${
               moreMenuOpen
                 ? 'bg-slate-800 border-cyan-400/60 text-white'
@@ -208,6 +239,22 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                   role="menuitem"
                   onClick={() => {
                     setMoreMenuOpen(false);
+                    setActiveModule('vendor-deliveries');
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-white/10 text-xs text-slate-100 flex items-center gap-2.5"
+                >
+                  <Truck className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div>
+                    <div className="font-medium">Vendor Deliveries &amp; Gate Check-In</div>
+                    <div className="text-[11px] text-slate-400">Reroute delayed trucks (Emergency Lane excluded)</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
                     setActiveModule('resources');
                   }}
                   className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-white/10 text-xs text-slate-100 flex items-center gap-2.5"
@@ -238,8 +285,8 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                 >
                   <FileBarChart2 className="w-4 h-4 text-cyan-400 shrink-0" />
                   <div>
-                    <div className="font-medium">Audit Log &amp; Reports</div>
-                    <div className="text-[11px] text-slate-400">Download summary &amp; verified action history</div>
+                    <div className="font-medium">After-Action Report &amp; Audit Log</div>
+                    <div className="text-[11px] text-slate-400">Print / export summary &amp; verified action history</div>
                   </div>
                 </button>
 
@@ -280,14 +327,14 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                   role="menuitem"
                   onClick={() => {
                     setMoreMenuOpen(false);
-                    setInspectorOpen(true, 'overview');
+                    setInspectorOpen(true, 'services');
                   }}
                   className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-white/10 text-xs text-slate-100 flex items-center gap-2.5"
                 >
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div>
-                    <div className="font-medium">System Security &amp; Settings</div>
-                    <div className="text-[11px] text-slate-400">Permissions, tamper check &amp; diagnostics</div>
+                    <div className="font-medium">Tech &amp; Services (Real vs Simulated)</div>
+                    <div className="text-[11px] text-slate-400">Service honesty matrix, security &amp; diagnostics</div>
                   </div>
                 </button>
 
@@ -302,8 +349,8 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                 >
                   <HelpCircle className="w-4 h-4 text-cyan-400 shrink-0" />
                   <div>
-                    <div className="font-medium">Guide &amp; Demo Scenarios</div>
-                    <div className="text-[11px] text-slate-400">Quick walkthroughs for judges</div>
+                    <div className="font-medium">Problem → Solution &amp; Guide</div>
+                    <div className="text-[11px] text-slate-400">Odisha event workflow &amp; judge test cases</div>
                   </div>
                 </button>
               </div>
@@ -456,6 +503,10 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                   </select>
                 </div>
 
+                <div className="px-2 py-1.5 rounded-lg bg-slate-950/75 border border-white/10 text-[10px] text-slate-300">
+                  {firebaseReadinessMessage}
+                </div>
+
                 <div className="flex items-center gap-1.5 pt-1">
                   <button
                     type="button"
@@ -463,6 +514,7 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                       setMoreMenuOpen(false);
                       setAuthModalOpen(true);
                     }}
+                    title="View account role or connect Firebase login"
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs text-slate-100"
                   >
                     <User className="w-3.5 h-3.5 text-cyan-400" />
@@ -475,6 +527,7 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                         setMoreMenuOpen(false);
                         onOpenCreateEvent();
                       }}
+                      title="Create a new institutional event workspace"
                       className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs text-slate-100"
                     >
                       <Plus className="w-3.5 h-3.5 text-emerald-400" />

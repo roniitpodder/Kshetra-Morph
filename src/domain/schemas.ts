@@ -14,6 +14,7 @@ export const incidentCategorySchema = z.enum([
   'crowd_congestion',
   'infrastructure_failure',
   'water_supply_issue',
+  'vendor_delivery_issue',
   'fire_or_smoke',
   'security_concern',
   'lost_person',
@@ -36,26 +37,40 @@ export const incidentStatusSchema = z.enum([
   'cancelled',
 ]);
 
-export const ingestReportRequestSchema = z.object({
-  eventId: safeIdSchema,
-  text: z.string().trim().min(2, 'Report text must be at least 2 characters').max(2000),
-  preferredLanguage: supportedLanguageSchema.default('auto'),
-  channel: z
-    .enum([
-      'manual_text',
-      'voice_note',
-      'photo_report',
-      'volunteer_pwa',
-      'whatsapp_virtual',
-      'sms_virtual',
-    ])
-    .default('manual_text'),
-  imageBase64: z.string().max(1_500_000).optional(),
-  imageMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
-  audioBase64: z.string().max(2_000_000).optional(),
-  audioMimeType: z.enum(['audio/webm', 'audio/wav', 'audio/mp3', 'audio/ogg']).optional(),
-  senderName: z.string().trim().min(1).max(100).default('Field Reporter'),
-});
+export const ingestReportRequestSchema = z
+  .object({
+    eventId: safeIdSchema,
+    text: z.string().trim().max(2000).optional().default(''),
+    preferredLanguage: supportedLanguageSchema.default('auto'),
+    channel: z
+      .enum([
+        'manual_text',
+        'voice_note',
+        'photo_report',
+        'volunteer_pwa',
+        'whatsapp_virtual',
+        'sms_virtual',
+      ])
+      .default('manual_text'),
+    imageBase64: z.string().max(1_500_000).optional(),
+    imageMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
+    // Base64 of ~2MB audio file (~2,750,000 chars)
+    audioBase64: z.string().max(2_750_000).optional(),
+    audioMimeType: z
+      .enum(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/mp3'])
+      .optional(),
+    senderName: z.string().trim().min(1).max(100).default('Field Reporter'),
+  })
+  .refine(
+    (data) => {
+      const hasText = typeof data.text === 'string' && data.text.trim().length >= 2;
+      const hasAudio = Boolean(data.audioBase64 && data.audioBase64.length >= 16 && data.audioMimeType);
+      return hasText || hasAudio;
+    },
+    {
+      message: 'Provide report text (at least 2 characters) or a valid audio recording with audioMimeType.',
+    }
+  );
 
 export const structuredIngestionOutputSchema = z.object({
   originalMessage: z.string().min(1).max(2000),
@@ -74,6 +89,24 @@ export const structuredIngestionOutputSchema = z.object({
   missingInformation: z.array(z.string().max(160)).max(6),
   requiresHumanReview: z.boolean(),
   reviewReasons: z.array(z.string().max(160)).max(6),
+  modelUsed: z.string().max(120).optional(),
+});
+
+export const vendorDeliveryStatusSchema = z.enum([
+  'scheduled',
+  'dispatched',
+  'at_gate',
+  'unloading',
+  'delivered',
+  'delayed',
+  'rejected',
+]);
+
+export const vendorDeliveryUpdateSchema = z.object({
+  eventId: safeIdSchema,
+  deliveryId: safeIdSchema,
+  status: vendorDeliveryStatusSchema,
+  note: z.string().trim().max(400).optional(),
 });
 
 export const createEventSchema = z.object({

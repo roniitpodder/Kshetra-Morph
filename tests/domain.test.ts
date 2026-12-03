@@ -58,6 +58,11 @@ import {
   createEventSchema,
   ingestReportRequestSchema,
 } from '../src/domain/schemas';
+import {
+  evaluateVendorDeliveries,
+  findVendorReroutePath,
+} from '../src/domain/vendorDeliveryEngine';
+import { ingestIncidentWithGeminiOrFallback } from '../server/geminiIngest';
 import type { Incident } from '../src/domain/types';
 
 test('SHA-256 implementation matches Node crypto and detects tampered records', () => {
@@ -1757,7 +1762,322 @@ test('Counterfactual exit comparison dynamically evaluates Scenario A (unregulat
   );
 });
 
+test('Vendor delivery engine flags blocked/late deliveries and blocks emergency_only routes from rerouting', () => {
+  const ws = createSeedWorkspace();
+  const baseNowMs = Date.parse(ws.event.createdAtIso);
 
+  // Delivery with an assigned route blocked
+  const blockedRoutes = ws.routes.map((r) =>
+    r.id === 'route-gatea-plaza' ? { ...r, status: 'blocked' as const } : r
+  );
+  const evalBlocked = evaluateVendorDeliveries(
+    ws.vendorDeliveries.map((d) =>
+      d.id === 'bhubaneswar-summit-2026-vd-med-water'
+        ? { ...d, status: 'dispatched' as const, scheduledArrivalIso: new Date(baseNowMs + 600_000).toISOString() }
+        : d
+    ),
+    blockedRoutes,
+    baseNowMs
+  );
+  const medWater = evalBlocked.deliveries.find((d) => d.id === 'bhubaneswar-summit-2026-vd-med-water')!;
+  assert.equal(medWater.status, 'delayed');
+  assert.ok(medWater.delayReason?.toLowerCase().includes('blocked'));
 
+  // Reroute from gate-a to vendor-dock must avoid emergency_only routes
+  const rerouteSafe = findVendorReroutePath('gate-a', 'vendor-dock', ws.routes, ws.zones);
+  assert.equal(rerouteSafe.reachable, true);
+  assert.equal(rerouteSafe.usedEmergencyCorridor, false);
+  for (const rId of rerouteSafe.routeIds) {
+    const r = ws.routes.find((rt) => rt.id === rId);
+    assert.ok(r && r.category !== 'emergency_only', `Vendor reroute must not include emergency_only route ${rId}`);
+  }
 
+  // If ONLY an emergency_only route connects origin to destination, reroute must refuse it
+  const onlyEmergencyRoutes = ws.routes.map((r) =>
+    r.category === 'emergency_only' ? { ...r, status: 'open' as const } : { ...r, status: 'blocked' as const }
+  );
+  const rerouteBlocked = findVendorReroutePath('gate-a', 'medical-station', onlyEmergencyRoutes, ws.zones);
+  assert.equal(rerouteBlocked.reachable, false);
+  assert.equal(rerouteBlocked.usedEmergencyCorridor, false);
+});
 
+test('Vendor delivery completion auto-completes linked readiness task, preserves audit chain, and flags offline sync conflict', async () => {
+  const { useKshetraStore } = await import('../src/store/useKshetraStore');
+  await useKshetraStore.getState().resetDemoScenario();
+
+  const deliveryId = 'bhubaneswar-summit-2026-vd-med-water';
+  const before = useKshetraStore.getState().getActiveWorkspace();
+  const chkBefore = before.readinessChecklist.find((c) => c.id === 'chk-water-med');
+  assert.ok(chkBefore && !chkBefore.completed, 'Seed readiness item chk-water-med should start incomplete');
+
+  // Deliver live -> auto-completes chk-water-med
+  useKshetraStore.getState().updateVendorDeliveryStatus(deliveryId, 'delivered', {
+    note: '40 crates checked in at Medical Tent',
+  });
+  const afterDelivered = useKshetraStore.getState().getActiveWorkspace();
+  const dAfter = afterDelivered.vendorDeliveries.find((d) => d.id === deliveryId)!;
+  const chkAfter = afterDelivered.readinessChecklist.find((c) => c.id === 'chk-water-med')!;
+  assert.equal(dAfter.status, 'delivered');
+  assert.equal(chkAfter.completed, true, 'Delivering linked medical water must auto-complete chk-water-med');
+  assert.equal(verifyAuditChain(afterDelivered.auditEvents).valid, true);
+
+  // Queue an offline vendor delivery update on bhubaneswar-summit-2026-vd-stage-av while offline
+  const stageAvId = 'bhubaneswar-summit-2026-vd-stage-av';
+  useKshetraStore.getState().setSimulateNetworkDrop(true);
+  useKshetraStore.getState().updateVendorDeliveryStatus(stageAvId, 'at_gate', {
+    note: 'Delayed offline gate ping',
+  });
+  const queued = useKshetraStore
+    .getState()
+    .offlineQueue.filter((q) => q.kind === 'vendor_delivery_update' && q.status === 'pending');
+  assert.equal(queued.length, 1);
+
+  // Simulate another coordinator marking stage-av as delivered on server state before reconnect
+  useKshetraStore.getState().updateActiveWorkspace((ws) => ({
+    ...ws,
+    vendorDeliveries: ws.vendorDeliveries.map((d) =>
+      d.id === stageAvId ? { ...d, status: 'delivered' as const } : d
+    ),
+  }));
+
+  useKshetraStore.getState().setSimulateNetworkDrop(false);
+  await useKshetraStore.getState().syncOfflineQueue();
+  const conflictItems = useKshetraStore
+    .getState()
+    .offlineQueue.filter((q) => q.kind === 'vendor_delivery_update' && q.status === 'conflict');
+  assert.equal(conflictItems.length, 1, 'Offline stale vendor update against delivered record must flag conflict');
+});
+
+test('Multilingual local parser classifies EN/HI/OR/BN + romanized & vendor issues without placeholder strings', () => {
+  const ws = createSeedWorkspace();
+  const cases: Array<{
+    text: string;
+    hint: 'auto' | 'en' | 'hi' | 'or' | 'bn';
+    expectedLang: 'en' | 'hi' | 'or' | 'bn';
+    expectedZone: string;
+    expectedCategory?: string;
+  }> = [
+    {
+      text: 'Water pipe burst near Gate A and queue crowding is increasing rapidly',
+      hint: 'en',
+      expectedLang: 'en',
+      expectedZone: 'gate-a',
+      expectedCategory: 'water_supply_issue',
+    },
+    {
+      text: 'Main Stage speaker scaffolding spark and smoke hazard near sound booth',
+      hint: 'en',
+      expectedLang: 'en',
+      expectedZone: 'main-stage',
+      expectedCategory: 'fire_or_smoke',
+    },
+    {
+      text: 'गेट ए के पास पानी की पाइप फट गई है और भीड़ बढ़ रही है।',
+      hint: 'auto',
+      expectedLang: 'hi',
+      expectedZone: 'gate-a',
+      expectedCategory: 'water_supply_issue',
+    },
+    {
+      text: 'मुख्य मंच के पास एक व्यक्ति बेहोश हो गया है तुरंत मेडिकल मदद भेजें।',
+      hint: 'auto',
+      expectedLang: 'hi',
+      expectedZone: 'main-stage',
+      expectedCategory: 'medical_emergency',
+    },
+    {
+      text: 'Main stage ke paas bahut bheed badh rahi hai jaldi madad bhejo',
+      hint: 'auto',
+      expectedLang: 'hi',
+      expectedZone: 'main-stage',
+      expectedCategory: 'crowd_congestion',
+    },
+    {
+      text: 'ଗେଟ୍ ଏ ପାଖରେ ପାଣି ପାଇପ୍ ଫାଟିଯାଇଛି ଏବଂ ଭିଡ଼ ବଢ଼ୁଛି।',
+      hint: 'auto',
+      expectedLang: 'or',
+      expectedZone: 'gate-a',
+      expectedCategory: 'water_supply_issue',
+    },
+    {
+      text: 'Gate A pakhare bhida bahut badhuchi dayakari sahajya pathantu',
+      hint: 'auto',
+      expectedLang: 'or',
+      expectedZone: 'gate-a',
+      expectedCategory: 'crowd_congestion',
+    },
+    {
+      text: 'গেট এ এর কাছে পানির পাইপ ফেটে গেছে এবং ভিড় বাড়ছে।',
+      hint: 'auto',
+      expectedLang: 'bn',
+      expectedZone: 'gate-a',
+      expectedCategory: 'water_supply_issue',
+    },
+    {
+      text: 'মেডিকেল স্টেশনের কাছে একজন অজ্ঞান হয়ে গেছে, অ্যাম্বুলেন্স পাঠান।',
+      hint: 'auto',
+      expectedLang: 'bn',
+      expectedZone: 'medical-station',
+      expectedCategory: 'medical_emergency',
+    },
+    {
+      text: 'Vendor water supply truck delayed at Gate A service road',
+      hint: 'en',
+      expectedLang: 'en',
+      expectedZone: 'gate-a',
+      expectedCategory: 'vendor_delivery_issue',
+    },
+  ];
+
+  for (const c of cases) {
+    const res = parseIncidentLocally({
+      text: c.text,
+      preferredLanguage: c.hint,
+      zones: ws.zones,
+    });
+    assert.equal(res.detectedLanguage, c.expectedLang, `Language mismatch for "${c.text}"`);
+    assert.equal(res.resolvedZoneId, c.expectedZone, `Zone mismatch for "${c.text}"`);
+    if (c.expectedCategory) {
+      assert.equal(res.category, c.expectedCategory, `Category mismatch for "${c.text}"`);
+    }
+    assert.ok(
+      !res.englishTranslation.includes('[Local '),
+      `englishTranslation must not contain raw placeholder tag: ${res.englishTranslation}`
+    );
+  }
+});
+
+test('ingestReportRequestSchema supports audio-only uploads and rejects missing or oversized audio', () => {
+  const validAudioOnly = ingestReportRequestSchema.safeParse({
+    eventId: 'bhubaneswar-summit-2026',
+    text: '',
+    preferredLanguage: 'or',
+    channel: 'voice_note',
+    audioBase64: Buffer.from('mock-audio-payload-123456').toString('base64'),
+    audioMimeType: 'audio/mp4',
+    senderName: 'Field Volunteer',
+  });
+  assert.equal(validAudioOnly.success, true);
+
+  const missingBoth = ingestReportRequestSchema.safeParse({
+    eventId: 'bhubaneswar-summit-2026',
+    text: ' ',
+    preferredLanguage: 'auto',
+  });
+  assert.equal(missingBoth.success, false);
+
+  const oversizedAudio = ingestReportRequestSchema.safeParse({
+    eventId: 'bhubaneswar-summit-2026',
+    text: '',
+    audioBase64: 'A'.repeat(2_800_000),
+    audioMimeType: 'audio/webm',
+  });
+  assert.equal(oversizedAudio.success, false);
+});
+
+test('Gemini ingestion retries primary model transient 503 then falls back cleanly to secondary model and local fallback', async () => {
+  const ws = createSeedWorkspace();
+  const calls: string[] = [];
+
+  const mockAiWithFallback = {
+    models: {
+      async generateContent(req: unknown) {
+        const model = (req as { model: string }).model;
+        calls.push(model);
+        if (model === 'gemini-4-hydrogen') {
+          throw new Error('503 Service Unavailable');
+        }
+        return {
+          text: JSON.stringify({
+            originalMessage: 'ଗେଟ୍ ଏ ପାଖରେ ଭିଡ଼',
+            detectedLanguage: 'or',
+            transcription: 'ଗେଟ୍ ଏ ପାଖରେ ଭିଡ଼',
+            englishTranslation: 'Heavy crowding near Entry Gate A.',
+            category: 'crowd_congestion',
+            locationReference: 'Entry Gate A',
+            resolvedZoneId: 'gate-a',
+            severity: 'high',
+            urgencyScore: 82,
+            confidence: 0.91,
+            requiredSkills: ['crowd-control'],
+            suggestedResponse: 'Deploy Gate A crowd marshals',
+            relevantEvidence: 'Audio & text verified by secondary Gemini model',
+            missingInformation: [],
+            requiresHumanReview: false,
+            reviewReasons: [],
+          }),
+        };
+      },
+    },
+  };
+
+  const fallbackRes = await ingestIncidentWithGeminiOrFallback({
+    text: '',
+    preferredLanguage: 'or',
+    zones: ws.zones,
+    audioBase64: Buffer.from('odia-audio-clip-bytes-12345').toString('base64'),
+    audioMimeType: 'audio/webm',
+    aiClientOverride: mockAiWithFallback,
+    retryBackoffMs: 0,
+    timeoutMs: 2000,
+  });
+
+  // Primary attempted twice (1 initial + 1 transient retry) before secondary succeeded
+  assert.deepEqual(calls, ['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-2.5-flash']);
+  assert.equal(fallbackRes.parsed.aiSource, 'gemini');
+  assert.equal(fallbackRes.modelUsed, 'gemini-2.5-flash (fallback)');
+  assert.equal(fallbackRes.parsed.modelUsed, 'gemini-2.5-flash (fallback)');
+
+  // When all Gemini models fail, gracefully drop to deterministic local-fallback
+  const mockAiAlwaysFail = {
+    models: {
+      async generateContent() {
+        throw new Error('503 All Gemini endpoints overloaded');
+      },
+    },
+  };
+  const localRes = await ingestIncidentWithGeminiOrFallback({
+    text: 'Water pipe burst near Gate A',
+    preferredLanguage: 'en',
+    zones: ws.zones,
+    aiClientOverride: mockAiAlwaysFail,
+    retryBackoffMs: 0,
+    timeoutMs: 2000,
+  });
+  assert.equal(localRes.parsed.aiSource, 'local-fallback');
+  assert.equal(localRes.modelUsed, 'local-fallback');
+  assert.equal(localRes.parsed.resolvedZoneId, 'gate-a');
+});
+
+test('Crowd simulation caps zone occupancy at <= 100% under 5.0x surge while conserving population', () => {
+  const ws = createSeedWorkspace();
+  let zones = ws.zones;
+  let routes = ws.routes;
+
+  for (let tick = 0; tick < 300; tick++) {
+    const prevTotal = zones.reduce((s, z) => s + z.currentOccupants, 0);
+    const out = stepCrowdSimulation(zones, routes, {
+      dtSeconds: 1,
+      arrivalPressureMultiplier: 5.0,
+      departureRateMultiplier: 0.6,
+      warningThresholdPct: 60,
+      interventionThresholdPct: 75,
+      activeInterventions: [],
+      seed: 9001 + tick,
+      nowIso: new Date(Date.UTC(2026, 11, 3, 12, 0, tick)).toISOString(),
+    });
+    assert.equal(
+      out.totalOccupants,
+      prevTotal + out.netExternalArrivals - out.netExternalDepartures,
+      `Population conservation violated at tick ${tick}`
+    );
+    for (const z of out.zones) {
+      assert.ok(
+        z.occupancyPercentage <= 100.0,
+        `Zone ${z.id} exceeded 100% capacity cap (${z.occupancyPercentage}%) at tick ${tick}`
+      );
+    }
+    zones = out.zones;
+    routes = out.routes;
+  }
+});

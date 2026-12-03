@@ -175,6 +175,23 @@
       },
       "required": ["id", "eventId", "ownerId", "name", "category", "availableQuantity", "bountyStatus", "updatedAt"]
     },
+    "VendorDelivery": {
+      "title": "VendorDelivery",
+      "description": "Scheduled, active, or delayed vendor supply delivery tracked across non-emergency venue corridors.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vendorName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "itemSummary": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "destinationZoneId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["scheduled", "dispatched", "at_gate", "unloading", "delivered", "delayed", "rejected"] },
+        "etaMinutes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "eventId", "ownerId", "vendorName", "itemSummary", "destinationZoneId", "status", "updatedAt"]
+    },
     "FieldMessage": {
       "title": "FieldMessage",
       "description": "Incoming multilingual field message from WhatsApp/SMS/PWA/Voice.",
@@ -342,6 +359,10 @@
     "/events/{eventId}/resources/{resourceId}": {
       "schema": { "$ref": "#/entities/Resource" },
       "description": "Vendors, resources, and micro-bounty dispatches."
+    },
+    "/events/{eventId}/vendorDeliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/VendorDelivery" },
+      "description": "Vendor delivery tracking, gate check-ins, and route safety."
     },
     "/events/{eventId}/fieldMessages/{messageId}": {
       "schema": { "$ref": "#/entities/FieldMessage" },

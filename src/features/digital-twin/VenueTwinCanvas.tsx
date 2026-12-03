@@ -972,10 +972,13 @@ export const VenueTwinCanvas: React.FC = () => {
         zv.pillarMat.color.set(isBlocked ? '#EF4444' : colorHex);
         zv.pillarMat.emissive.set(isBlocked ? '#7F1D1D' : colorHex);
 
+        const isOverCapacity = z.occupancyPercentage > 100;
         const badgeStatus = isRestricted
           ? 'RESTRICTED · FIXING'
           : isGateClosed
           ? 'CLOSED · NO ENTRY'
+          : isOverCapacity
+          ? `OVER CAPACITY (${z.occupancyPercentage.toFixed(0)}%)`
           : isGateAAutoSuspended
           ? 'HOLD · ENTRY PAUSED'
           : z.id === 'gate-b'

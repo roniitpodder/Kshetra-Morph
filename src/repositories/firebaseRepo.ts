@@ -240,6 +240,28 @@ export async function syncWorkspaceToFirestore(bundle: EventWorkspaceBundle): Pr
       });
     }
 
+    for (const vd of bundle.vendorDeliveries.slice(0, 25)) {
+      batch.set(doc(services.db, 'events', eventId, 'vendorDeliveries', vd.id), {
+        id: vd.id,
+        eventId,
+        ownerId: uid,
+        vendorName: vd.vendorName,
+        itemSummary: vd.itemSummary,
+        category: vd.category,
+        quantityLabel: vd.quantityLabel,
+        originZoneId: vd.originZoneId,
+        destinationZoneId: vd.destinationZoneId,
+        scheduledArrivalIso: vd.scheduledArrivalIso,
+        ...(vd.actualArrivalIso ? { actualArrivalIso: vd.actualArrivalIso } : {}),
+        status: vd.status,
+        ...(vd.delayReason ? { delayReason: vd.delayReason } : {}),
+        etaMinutes: vd.etaMinutes,
+        ...(vd.receivedBy ? { receivedBy: vd.receivedBy } : {}),
+        ...(vd.evidenceNote ? { evidenceNote: vd.evidenceNote } : {}),
+        updatedAt: vd.updatedAtIso,
+      });
+    }
+
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `events/${eventId}`);

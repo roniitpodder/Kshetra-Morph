@@ -23,6 +23,7 @@ import { ResourcesCorridorDrawer } from './features/resources/ResourcesCorridorD
 import { EngineeringInspectorDrawer } from './features/security/EngineeringInspectorDrawer';
 import { CreateEventModal } from './features/settings/CreateEventModal';
 import { OnboardingWizardModal } from './features/settings/OnboardingWizardModal';
+import { VendorDeliveriesDrawer } from './features/vendor/VendorDeliveriesDrawer';
 import { MobilePwaPreviewModal, VolunteerPortalView } from './features/volunteer/VolunteerPortal';
 import {
   NotFoundPage,
@@ -158,6 +159,9 @@ const CommandCenterShell: React.FC = () => {
         </ErrorBoundary>
         <ErrorBoundary moduleName="Resources & Corridors">
           <ResourcesCorridorDrawer />
+        </ErrorBoundary>
+        <ErrorBoundary moduleName="Vendor Deliveries & Logistics">
+          <VendorDeliveriesDrawer />
         </ErrorBoundary>
         <ErrorBoundary moduleName="Counterfactual Replay">
           <CounterfactualDrawer />

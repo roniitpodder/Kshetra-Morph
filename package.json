@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/domain.test.ts"
+    "test": "tsx --test tests/domain.test.ts",
+    "bench": "tsx scripts/runBenchmarks.ts",
+    "smoke:e2e": "tsx scripts/playwrightSmoke.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

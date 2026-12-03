@@ -7,6 +7,8 @@ import {
   RefreshCw,
   Send,
   Smartphone,
+  Square,
+  Truck,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -16,6 +18,7 @@ import { SLAProgressRing } from '../../components/SLAProgressRing';
 import { evaluateSLAStatus } from '../../domain/incidentMachine';
 import type { IncidentStatus, SupportedLanguage } from '../../domain/types';
 import { useKshetraStore } from '../../store/useKshetraStore';
+import { useVoiceReportInput } from '../incidents/useVoiceReportInput';
 
 export const VolunteerPortalView: React.FC<{
   embeddedInModal?: boolean;
@@ -29,29 +32,49 @@ export const VolunteerPortalView: React.FC<{
   const syncOfflineQueue = useKshetraStore((s) => s.syncOfflineQueue);
   const transitionIncident = useKshetraStore((s) => s.transitionIncident);
   const ingestFieldReport = useKshetraStore((s) => s.ingestFieldReport);
+  const updateVendorDeliveryStatus = useKshetraStore((s) => s.updateVendorDeliveryStatus);
 
   const [lang, setLang] = useState<SupportedLanguage>('auto');
   const [quickReport, setQuickReport] = useState('');
   const [resolutionDraft, setResolutionDraft] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const voice = useVoiceReportInput(lang);
+
+  useEffect(() => {
+    if (voice.transcript) {
+      setQuickReport(voice.transcript);
+    }
+  }, [voice.transcript]);
+
   const ws = workspaces.find((w) => w.event.id === activeEventId) ?? workspaces[0];
   const assignedIncidents = ws.incidents.filter(
     (i) => i.status !== 'closed' && i.status !== 'cancelled'
   );
+  const pendingDeliveries = (ws.vendorDeliveries ?? []).filter((d) => d.status !== 'delivered');
+
+  const canSendQuickReport = Boolean(quickReport.trim() || (voice.audioBase64 && voice.audioMimeType));
 
   const handleSubmitQuickReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickReport.trim() || submitting) return;
+    if (!canSendQuickReport || submitting) return;
+    if (voice.status === 'recording') {
+      voice.stopRecording();
+      return;
+    }
     setSubmitting(true);
     try {
       await ingestFieldReport({
         text: quickReport.trim(),
-        channel: 'volunteer_pwa',
+        channel: voice.audioBase64 ? 'voice_note' : 'volunteer_pwa',
         preferredLanguage: lang,
         senderName: 'Field Volunteer PWA',
+        audioBase64: voice.audioBase64,
+        audioMimeType: voice.audioMimeType,
       });
       setQuickReport('');
+      voice.clearAudio();
+      voice.setTranscript('');
     } finally {
       setSubmitting(false);
     }
@@ -157,23 +180,67 @@ export const VolunteerPortalView: React.FC<{
             rows={2}
             value={quickReport}
             onChange={(e) => setQuickReport(e.target.value)}
-            placeholder="Describe issue & location (EN/HI/OR/BN)..."
+            placeholder={
+              voice.audioBase64
+                ? 'Optional note (or tap Send with voice clip)...'
+                : 'Describe issue & location (EN/HI/OR/BN)...'
+            }
             className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-100 placeholder:text-slate-500"
           />
+          {voice.error && <div className="text-[10px] text-rose-300">{voice.error}</div>}
+          {voice.status === 'recording' && (
+            <div className="text-[10px] text-rose-200 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+              <span>Recording voice clip… {voice.remainingSec}s left</span>
+            </div>
+          )}
+          {voice.audioBase64 && voice.audioMimeType && voice.status !== 'recording' && (
+            <div className="px-2 py-1 rounded bg-cyan-500/15 border border-cyan-500/35 text-[10px] text-cyan-200 flex items-center justify-between">
+              <span>Voice clip attached ({voice.durationSec}s · {voice.audioMimeType})</span>
+              <button type="button" onClick={voice.clearAudio} className="underline">
+                Clear
+              </button>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setQuickReport('गेट ए के पास पानी की पाइप फट गई है और भीड़ बढ़ रही है।')
-              }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-[11px] text-slate-300"
-            >
-              <Mic className="w-3 h-3 text-amber-400" />
-              <span>Voice Sample</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  voice.status === 'recording' ? voice.stopRecording() : void voice.startRecording()
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold ${
+                  voice.status === 'recording'
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-slate-800 hover:bg-slate-700 text-cyan-200'
+                }`}
+              >
+                {voice.status === 'recording' ? (
+                  <>
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>Stop ({voice.remainingSec}s)</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-3 h-3 text-amber-400" />
+                    <span>Record Voice</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLang('hi');
+                  setQuickReport('गेट ए के पास पानी की पाइप फट गई है और भीड़ बढ़ रही है।');
+                }}
+                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300"
+              >
+                HI Sample
+              </button>
+            </div>
             <button
               type="submit"
-              disabled={submitting || !quickReport.trim()}
+              disabled={submitting || !canSendQuickReport}
               className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-semibold"
             >
               <Send className="w-3 h-3" />
@@ -181,6 +248,70 @@ export const VolunteerPortalView: React.FC<{
             </button>
           </div>
         </form>
+
+        {/* Vendor Gate Check-In */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+            <Truck className="w-3.5 h-3.5" />
+            <span>Vendor Gate Check-In ({pendingDeliveries.length})</span>
+          </div>
+          {pendingDeliveries.length === 0 ? (
+            <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-[11px] text-slate-400">
+              All scheduled vendor deliveries have arrived and cleared.
+            </div>
+          ) : (
+            pendingDeliveries.slice(0, 3).map((d) => (
+              <div
+                key={d.id}
+                className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-100 truncate">{d.itemSummary}</div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {d.vendorName} · Dest: {d.destinationZoneId} · ETA {d.etaMinutes}m
+                    </div>
+                  </div>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono uppercase shrink-0 ${
+                      d.status === 'delayed'
+                        ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40'
+                        : 'bg-cyan-500/15 text-cyan-200 border border-cyan-500/35'
+                    }`}
+                  >
+                    {d.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {d.status !== 'at_gate' && d.status !== 'unloading' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateVendorDeliveryStatus(d.id, 'at_gate', {
+                          note: 'Volunteer checked truck in at gate',
+                        })
+                      }
+                      className="flex-1 py-1.5 rounded bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-semibold"
+                    >
+                      At Gate
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateVendorDeliveryStatus(d.id, 'delivered', {
+                        note: 'Volunteer verified receipt at destination',
+                      })
+                    }
+                    className="flex-1 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-semibold"
+                  >
+                    Delivered
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
 
         {/* Active Dispatches */}
         <div className="space-y-2.5">

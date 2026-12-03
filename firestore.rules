@@ -194,6 +194,19 @@ service cloud.firestore {
         data.timestampIso is string && data.timestampIso.size() <= 64;
     }
 
+    function isValidVendorDelivery(data) {
+      return data.keys().hasAll(['id', 'eventId', 'ownerId', 'vendorName', 'itemSummary', 'destinationZoneId', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'eventId', 'ownerId', 'vendorName', 'itemSummary', 'category', 'quantityLabel', 'originZoneId', 'destinationZoneId', 'scheduledArrivalIso', 'actualArrivalIso', 'status', 'delayReason', 'etaMinutes', 'receivedBy', 'evidenceNote', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.eventId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 140 &&
+        data.itemSummary is string && data.itemSummary.size() >= 2 && data.itemSummary.size() <= 200 &&
+        data.destinationZoneId is string && data.destinationZoneId.size() >= 1 && data.destinationZoneId.size() <= 128 &&
+        data.status in ['scheduled', 'dispatched', 'at_gate', 'unloading', 'delivered', 'delayed', 'rejected'] &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     // Connection check document (read-only ping)
     match /test/connection {
       allow get: if true;
@@ -415,6 +428,34 @@ service cloud.firestore {
           incoming().id == resourceId &&
           incoming().eventId == eventId &&
           incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow delete: if isAdmin();
+      }
+
+      // Vendor Deliveries (coordinators manage; active event volunteers may update gate check-in / delivery status)
+      match /vendorDeliveries/{deliveryId} {
+        allow get: if isEventOwner(eventId) || isEventMember(eventId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isEventMember(eventId) || isAdmin());
+        allow create: if (isEventOwnerAfter(eventId) || isEventCoordinatorMember(eventId)) &&
+          isValidId(deliveryId) &&
+          isValidVendorDelivery(incoming()) &&
+          incoming().id == deliveryId &&
+          incoming().eventId == eventId &&
+          incoming().ownerId == eventOwnerUidAfter(eventId);
+        allow update: if isVerified() &&
+          isValidId(deliveryId) &&
+          isValidVendorDelivery(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().eventId == existing().eventId &&
+          incoming().ownerId == existing().ownerId &&
+          (
+            isEventOwner(eventId) ||
+            isEventCoordinatorMember(eventId) ||
+            (
+              isEventMember(eventId) &&
+              incoming().status in ['at_gate', 'unloading', 'delivered'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actualArrivalIso', 'receivedBy', 'evidenceNote', 'etaMinutes', 'updatedAt'])
+            )
+          );
         allow delete: if isAdmin();
       }
 

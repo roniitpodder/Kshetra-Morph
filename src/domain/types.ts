@@ -16,6 +16,7 @@ export type IncidentCategory =
   | 'crowd_congestion'
   | 'infrastructure_failure'
   | 'water_supply_issue'
+  | 'vendor_delivery_issue'
   | 'fire_or_smoke'
   | 'security_concern'
   | 'lost_person'
@@ -233,13 +234,15 @@ export interface FieldMessage {
   originalText: string;
   detectedLanguage: LanguageCode;
   transcription?: string;
-  transcriptionSource?: 'gemini' | 'browser_speech' | 'simulated_sample';
+  transcriptionSource?: 'gemini' | 'browser_speech' | 'simulated_sample' | 'pending_offline';
   translatedText: string;
   attachmentName?: string;
   senderName: string;
   senderUid: string;
   createdAtIso: string;
   aiSource: 'gemini' | 'local-fallback';
+  modelUsed?: string;
+  pendingTranscription?: boolean;
   confidence: number;
 }
 
@@ -273,6 +276,8 @@ export interface Incident {
   requiresHumanReview: boolean;
   reviewReasons: string[];
   aiSource: 'gemini' | 'local-fallback';
+  modelUsed?: string;
+  linkedVendorDeliveryId?: string;
   status: IncidentStatus;
   assignedResponderId?: string;
   assignmentId?: string;
@@ -434,6 +439,44 @@ export interface BountyLedgerEntry {
   timestampIso: string;
   note: string;
   isSimulated: true;
+}
+
+export type VendorDeliveryStatus =
+  | 'scheduled'
+  | 'dispatched'
+  | 'at_gate'
+  | 'unloading'
+  | 'delivered'
+  | 'delayed'
+  | 'rejected';
+
+export type VendorDeliveryCategory =
+  | 'water'
+  | 'medical'
+  | 'food'
+  | 'av_power'
+  | 'sanitation';
+
+export interface VendorDelivery {
+  id: string;
+  eventId: string;
+  vendorName: string;
+  itemSummary: string;
+  category: VendorDeliveryCategory;
+  quantityLabel: string;
+  originZoneId: string;
+  destinationZoneId: string;
+  assignedRouteIds: string[];
+  routeZoneIds: string[];
+  scheduledArrivalIso: string;
+  actualArrivalIso?: string;
+  status: VendorDeliveryStatus;
+  delayReason?: string;
+  etaMinutes: number;
+  receivedBy?: string;
+  evidenceNote?: string;
+  linkedReadinessItemId?: string;
+  updatedAtIso: string;
 }
 
 export interface SimulationSnapshot {
@@ -636,7 +679,7 @@ export interface OfflineQueueItem {
   id: string;
   idempotencyKey: string;
   eventId: string;
-  kind: 'incident_report' | 'assignment_update' | 'readiness_toggle';
+  kind: 'incident_report' | 'assignment_update' | 'readiness_toggle' | 'vendor_delivery_update';
   payload: Record<string, unknown>;
   createdAtIso: string;
   retryCount: number;
@@ -665,6 +708,7 @@ export interface EventWorkspaceBundle {
   fieldMessages: FieldMessage[];
   resources: ResourceUnit[];
   bountyLedger: BountyLedgerEntry[];
+  vendorDeliveries: VendorDelivery[];
   snapshots: SimulationSnapshot[];
   auditEvents: AuditEvent[];
   readinessChecklist: ReadinessChecklistItem[];

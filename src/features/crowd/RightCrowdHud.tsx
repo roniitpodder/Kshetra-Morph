@@ -59,25 +59,31 @@ export const RightCrowdHud: React.FC = () => {
   const isIncidentLocked = Boolean(zone.incidentRestricted && !zone.restrictionOverridden);
   const isGateClosed = Boolean(zone.isGate && !zone.gateOpen);
   const isGateAAutoSuspended = Boolean(zone.id === 'gate-a' && zone.autoEntrySuspended && zone.gateOpen);
+  const isOverCapacity = zone.occupancyPercentage > 100;
   const gateBZone = ws.zones.find((z) => z.id === 'gate-b');
   const gateAZone = ws.zones.find((z) => z.id === 'gate-a');
+  const connectedRouteQueues = ws.routes
+    .filter((r) => (r.fromZoneId === zone.id || r.toZoneId === zone.id) && (r.waitingQueue ?? 0) > 0);
+  const totalConnectedWaiting = connectedRouteQueues.reduce((sum, r) => sum + (r.waitingQueue ?? 0), 0);
 
   const plainStatus = isIncidentLocked
     ? 'Restricted Until Fixed'
     : isGateClosed
       ? 'Closed — Nobody Entering'
-      : isGateAAutoSuspended
-        ? 'Auto-Suspended (Exit Protection)'
-        : zone.id === 'gate-b' && zone.congestionRisk && zone.congestionRisk !== 'normal'
-          ? `Exit ${zone.congestionRisk.toUpperCase()} (${zone.occupancyPercentage.toFixed(1)}%)`
-          : formatPlainCrowdStatus(
-            zone.occupancyPercentage,
-            ws.event.warningThresholdPct,
-            ws.event.interventionThresholdPct
-          );
+      : isOverCapacity
+        ? `OVER CAPACITY (${zone.occupancyPercentage.toFixed(1)}%)`
+        : isGateAAutoSuspended
+          ? 'Auto-Suspended (Exit Protection)'
+          : zone.id === 'gate-b' && zone.congestionRisk && zone.congestionRisk !== 'normal'
+            ? `Exit ${zone.congestionRisk.toUpperCase()} (${zone.occupancyPercentage.toFixed(1)}%)`
+            : formatPlainCrowdStatus(
+              zone.occupancyPercentage,
+              ws.event.warningThresholdPct,
+              ws.event.interventionThresholdPct
+            );
 
   const barColor =
-    isIncidentLocked || isGateClosed
+    isIncidentLocked || isGateClosed || isOverCapacity
       ? 'bg-rose-500'
       : isGateAAutoSuspended
         ? 'bg-amber-400'
@@ -92,7 +98,7 @@ export const RightCrowdHud: React.FC = () => {
                 : 'bg-emerald-400';
 
   const statusPillClass =
-    isIncidentLocked || isGateClosed
+    isIncidentLocked || isGateClosed || isOverCapacity
       ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
       : isGateAAutoSuspended
         ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
@@ -246,6 +252,7 @@ export const RightCrowdHud: React.FC = () => {
                 {plainStatus}
               </span>
               <span
+                title="Crowd flow in this demo runs in the local browser physics engine; real venues plug in gate/camera counters."
                 className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${zone.dataQuality === 'stale'
                   ? 'bg-amber-500/15 text-amber-200 border-amber-400/40'
                   : zone.dataSource === 'synthetic_simulation'
@@ -263,9 +270,28 @@ export const RightCrowdHud: React.FC = () => {
               </span>
             </div>
 
+            {isOverCapacity && (
+              <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/50 text-[11px] font-semibold text-rose-100">
+                OVER CAPACITY (&gt;100%): Inbound crowd transfers are blocked until occupancy drops below capacity.
+              </div>
+            )}
+
             {(zone.externalWaitingQueue ?? 0) > 0 && (
               <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-[11px] font-medium text-amber-100">
                 ~{Math.round(zone.externalWaitingQueue ?? 0)} visitors waiting outside {zone.id === 'gate-a' ? 'Entry Gate A' : 'this gate'}
+              </div>
+            )}
+
+            {totalConnectedWaiting > 0 && (
+              <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-[11px] text-amber-100 space-y-0.5">
+                <div className="font-medium">
+                  Route Queue: ~{Math.round(totalConnectedWaiting)} people waiting on connected walkways
+                </div>
+                {connectedRouteQueues.slice(0, 2).map((r) => (
+                  <div key={r.id} className="text-[10px] text-amber-200/90">
+                    • {r.name}: {Math.round(r.waitingQueue ?? 0)} queued
+                  </div>
+                ))}
               </div>
             )}
 
@@ -545,6 +571,15 @@ export const RightCrowdHud: React.FC = () => {
               <div className="space-y-2">
                 <button
                   type="button"
+                  onClick={() => useKshetraStore.getState().setActiveModule('vendor-deliveries')}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border bg-cyan-400 hover:bg-cyan-300 border-cyan-300 text-slate-950 transition-colors"
+                >
+                  <Store className="w-4 h-4" />
+                  <span>Manage Vendor Deliveries ({(ws.vendorDeliveries ?? []).filter((d) => d.status !== 'delivered').length} active)</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => toggleFoodStallsRelocated()}
                   className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${zone.stallsRelocated
                     ? 'bg-slate-800 hover:bg-slate-700 border-white/15 text-white'
@@ -583,9 +618,12 @@ export const RightCrowdHud: React.FC = () => {
         {zoneLed && (
           <div className={`p-3 rounded-xl border space-y-2 ${ledBorderClass}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5">
+              <span
+                title="Displays live text on the 3D venue LED gantry in this simulation; physical venue LED signboards require a hardware display bridge."
+                className="text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5"
+              >
                 <Monitor className="w-3.5 h-3.5 text-cyan-300" />
-                <span>Live LED Board Preview</span>
+                <span>3D LED Board (Simulated)</span>
               </span>
               <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-slate-300">
                 <span className={`w-2 h-2 rounded-full ${ledDotColor}`} />
@@ -630,10 +668,11 @@ export const RightCrowdHud: React.FC = () => {
               <button
                 type="button"
                 onClick={() => approveInterventionAction(pendingIntervention.id)}
+                title="Human coordinator approval updates simulated LED signs, PA caption, and crowd routing."
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold"
               >
                 <ArrowRightCircle className="w-3.5 h-3.5" />
-                <span>Approve Crowd Relief</span>
+                <span>Approve Relief (Sim PA/LED)</span>
               </button>
               <button
                 type="button"
@@ -653,7 +692,7 @@ export const RightCrowdHud: React.FC = () => {
               <span>{activeIntervention.actuationProgressPct}%</span>
             </div>
             <p className="text-[11px] text-slate-200">
-              Floor arrows and venue signs are guiding people out through Exit Gate B.
+              Floor arrows and simulated 3D LED/PA cues are guiding people out through Exit Gate B.
             </p>
             <button
               type="button"

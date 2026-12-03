@@ -35,6 +35,8 @@ export const AuthAndProfileModal: React.FC = () => {
   const setSimulateNetworkDrop = useKshetraStore((s) => s.setSimulateNetworkDrop);
   const setOnboardingOpen = useKshetraStore((s) => s.setOnboardingOpen);
   const pushToast = useKshetraStore((s) => s.pushToast);
+  const firebaseRulesReady = useKshetraStore((s) => s.firebaseRulesReady);
+  const firebaseReadinessMessage = useKshetraStore((s) => s.firebaseReadinessMessage);
 
   const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
   const [email, setEmail] = useState('');
@@ -152,6 +154,23 @@ export const AuthAndProfileModal: React.FC = () => {
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Cloud & Firestore Rules Readiness Status */}
+        {(!firebaseRulesReady || session.isDemo) && (
+          <div
+            className={`p-3 rounded-xl border text-xs space-y-1 ${
+              firebaseRulesReady
+                ? 'bg-cyan-950/35 border-cyan-500/40 text-cyan-100'
+                : 'bg-amber-950/50 border-amber-500/45 text-amber-100'
+            }`}
+          >
+            <div className="font-semibold flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5 shrink-0" />
+              <span>Firebase Cloud Sync Status</span>
+            </div>
+            <p className="text-[11px] leading-snug">{firebaseReadinessMessage}</p>
+          </div>
+        )}
 
         {/* Email Verification Gate Banner for unverified Firebase users */}
         {!session.isDemo && !session.emailVerified && (

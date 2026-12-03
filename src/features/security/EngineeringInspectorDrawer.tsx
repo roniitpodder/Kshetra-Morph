@@ -26,6 +26,7 @@ import { useKshetraStore } from '../../store/useKshetraStore';
 const TABS: {
   id:
     | 'overview'
+    | 'services'
     | 'architecture'
     | 'integrations'
     | 'security'
@@ -36,6 +37,7 @@ const TABS: {
   label: string;
 }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'services', label: 'Tech & Services' },
   { id: 'architecture', label: 'Architecture' },
   { id: 'integrations', label: 'Integrations' },
   { id: 'security', label: 'Security & RBAC' },
@@ -44,6 +46,8 @@ const TABS: {
   { id: 'exceptions', label: 'Exceptions' },
   { id: 'audit', label: 'Audit Integrity' },
 ];
+
+type ServiceClassification = 'REAL' | 'LOCAL FALLBACK' | 'SIMULATED' | 'NEEDS CONFIG';
 
 export const EngineeringInspectorDrawer: React.FC = () => {
   const inspectorOpen = useKshetraStore((s) => s.inspectorOpen);
@@ -60,6 +64,13 @@ export const EngineeringInspectorDrawer: React.FC = () => {
   const getIntegrationsList = useKshetraStore((s) => s.getIntegrationsList);
   const importWorkspaceSnapshot = useKshetraStore((s) => s.importWorkspaceSnapshot);
   const pushToast = useKshetraStore((s) => s.pushToast);
+  const geminiConfigured = useKshetraStore((s) => s.geminiConfigured);
+  const geminiStatus = useKshetraStore((s) => s.geminiStatus);
+  const firestoreReachable = useKshetraStore((s) => s.firestoreReachable);
+  const firebaseRulesReady = useKshetraStore((s) => s.firebaseRulesReady);
+  const firebaseReadinessMessage = useKshetraStore((s) => s.firebaseReadinessMessage);
+  const whatsappConfigured = useKshetraStore((s) => s.whatsappConfigured);
+  const smsConfigured = useKshetraStore((s) => s.smsConfigured);
 
   const [snapshotStatus, setSnapshotStatus] = useState<string | null>(null);
   const [tamperDemoResult, setTamperDemoResult] = useState<{
@@ -70,6 +81,69 @@ export const EngineeringInspectorDrawer: React.FC = () => {
   const ws = workspaces.find((w) => w.event.id === activeEventId) ?? workspaces[0];
   const integrations = getIntegrationsList();
   const auditCheck = useMemo(() => verifyAuditChain(ws.auditEvents), [ws.auditEvents]);
+
+  const latestModelUsed =
+    [...ws.fieldMessages].reverse().find((m) => Boolean(m.modelUsed))?.modelUsed ??
+    (geminiConfigured ? 'gemini-4-hydrogen -> gemini-2.5-flash' : 'local-fallback');
+
+  const serviceMatrix: {
+    capability: string;
+    classification: ServiceClassification;
+    detail: string;
+  }[] = [
+    {
+      capability: '3D Venue Digital Twin & 2D Fallback',
+      classification: 'REAL',
+      detail: 'Direct Three.js WebGL instanced crowd twin + SVG 2D fallback running locally in browser.',
+    },
+    {
+      capability: 'Crowd Flow & 5-Min Forecast Engine',
+      classification: 'SIMULATED',
+      detail: 'Deterministic conserved ODE/capacity-capped flow engine in src/simulation/crowdEngine.ts; no external CCTV/turnstile sensors attached.',
+    },
+    {
+      capability: 'Microphone Voice Recording & Speech Preview',
+      classification: 'REAL',
+      detail: 'Captures real audio bytes via MediaRecorder API + browser Web SpeechRecognition live transcript preview when supported.',
+    },
+    {
+      capability: 'Multilingual AI Triage & Audio Transcription',
+      classification: geminiConfigured ? 'REAL' : 'LOCAL FALLBACK',
+      detail: geminiConfigured
+        ? `Server-side /api/v1/ingest calls Gemini (${geminiStatus}, latest: ${latestModelUsed}) with automatic EN/HI/OR/BN local parser fallback.`
+        : 'GEMINI_API_KEY not configured on server; deterministic EN/HI/OR/BN localIncidentParser handles triage locally.',
+    },
+    {
+      capability: 'Virtual WhatsApp & SMS Gateways',
+      classification: whatsappConfigured || smsConfigured ? 'NEEDS CONFIG' : 'SIMULATED',
+      detail: 'Phone-style Virtual WhatsApp composer and Volunteer SMS banners are software simulations inside the web app.',
+    },
+    {
+      capability: '3D LED Gantries, PA Captions & Web Speech Audio',
+      classification: 'SIMULATED',
+      detail: 'Renders live LED signboards on the 3D scene and plays local browser TTS captions; physical venue PA/LED hardware bridges are not connected.',
+    },
+    {
+      capability: 'SHA-256 Audit Ledger & Snapshot Verification',
+      classification: 'REAL',
+      detail: 'Genuine cryptographic SHA-256 hash chaining, tamper detection, and JSON/CSV After-Action Report export.',
+    },
+    {
+      capability: 'Offline Queue & Local Workspace Persistence',
+      classification: 'REAL',
+      detail: 'IndexedDB queue stores offline reports, audio clips, and vendor check-ins with automatic sync and conflict checks.',
+    },
+    {
+      capability: 'Firebase Auth & Cloud Firestore Persistence',
+      classification: firebaseRulesReady && firestoreReachable ? 'REAL' : 'NEEDS CONFIG',
+      detail: firebaseReadinessMessage,
+    },
+    {
+      capability: 'Vendor Logistics, Deliveries & Volunteer PWA',
+      classification: 'REAL',
+      detail: 'Real state machine, non-emergency safe-lane routing, readiness auto-completion, and offline-capable /volunteer route.',
+    },
+  ];
 
   useEffect(() => {
     if (!inspectorOpen) return;
@@ -227,8 +301,50 @@ export const EngineeringInspectorDrawer: React.FC = () => {
               <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800 text-xs text-slate-300 space-y-2">
                 <p>
                   <strong className="text-slate-100">Zero-Mock Telemetry &amp; Honest Labelling:</strong>{' '}
-                  Hardware actuators (LED signage, PA audio), WhatsApp/SMS gateways, and micro-bounty ₹ credits operate as clearly labeled software simulations in this web runtime. Firebase Auth, Cloud Firestore rules, IndexedDB offline queuing, SHA-256 ledger chaining, and server-side Gemini ingestion (when configured) execute live.
+                  Hardware actuators (LED signage, PA audio), WhatsApp/SMS gateways, crowd sensors, and micro-bounty ₹ credits operate as clearly labeled software simulations in this web runtime. Browser mic capture, IndexedDB offline queuing, SHA-256 ledger chaining, Firebase Auth/Firestore (when configured &amp; rules deployed), and server-side Gemini ingestion (when configured) execute live.
                 </p>
+              </div>
+            </div>
+          )}
+
+          {inspectorTab === 'services' && (
+            <div className="space-y-3">
+              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-cyan-500/30 text-xs text-slate-300 space-y-1">
+                <div className="font-semibold text-slate-100">
+                  Service Honesty Matrix (Real vs Local Fallback vs Simulated vs Needs Config)
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Every subsystem in Kshetra-Morph is classified honestly below. Future hardware/carrier connectors (MQTT turnstiles, Meta WhatsApp Cloud API, physical LED bridges) are documented as integration adapters in README.md.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                {serviceMatrix.map((row) => {
+                  const badgeCls =
+                    row.classification === 'REAL'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                      : row.classification === 'LOCAL FALLBACK'
+                      ? 'bg-cyan-500/15 text-cyan-200 border-cyan-500/40'
+                      : row.classification === 'SIMULATED'
+                      ? 'bg-amber-500/15 text-amber-200 border-amber-500/40'
+                      : 'bg-rose-500/15 text-rose-200 border-rose-500/40';
+                  return (
+                    <div
+                      key={row.capability}
+                      className="p-3 rounded-xl bg-slate-900/75 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-semibold text-slate-100">{row.capability}</div>
+                        <p className="text-[11px] text-slate-400 leading-snug">{row.detail}</p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold uppercase whitespace-nowrap shrink-0 self-start sm:self-center ${badgeCls}`}
+                      >
+                        {row.classification}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

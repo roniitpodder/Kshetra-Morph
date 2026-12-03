@@ -29,6 +29,11 @@ import {
 import { parseIncidentLocally, type ParsedIncidentResult } from '../domain/localIncidentParser';
 import { advanceBountyStatus, validateAndDispatchResource } from '../domain/resourceEngine';
 import { createSeedWorkspace } from '../domain/seedData';
+import {
+  applyVendorDeliveryTransition,
+  evaluateVendorDeliveries,
+  findVendorReroutePath,
+} from '../domain/vendorDeliveryEngine';
 import type {
   AuditEvent,
   BountyStatus,
@@ -53,10 +58,15 @@ import type {
   TelemetryStats,
   UserRole,
   UserSession,
+  VendorDeliveryStatus,
   VenueRoute,
   VenueZone,
 } from '../domain/types';
-import { hasValidFirebaseConfig, testFirestoreConnection } from '../lib/firebase';
+import {
+  getFirebaseConnectionReadiness,
+  hasValidFirebaseConfig,
+  testFirestoreConnection,
+} from '../lib/firebase';
 import {
   enqueueOfflineItem,
   loadAllLocalWorkspaces,
@@ -99,6 +109,7 @@ export type ActiveModule =
   | 'channels'
   | 'crowd'
   | 'resources'
+  | 'vendor-deliveries'
   | 'readiness'
   | 'replay'
   | 'reports';
@@ -166,6 +177,8 @@ interface KshetraStoreState {
   firebaseSession: UserSession | null;
   operatingMode: OperatingMode;
   firestoreReachable: boolean;
+  firebaseRulesReady: boolean;
+  firebaseReadinessMessage: string;
   geminiConfigured: boolean;
   geminiStatus: 'unconfigured' | 'configured' | 'verified' | 'error';
   whatsappConfigured: boolean;
@@ -202,6 +215,7 @@ interface KshetraStoreState {
   inspectorOpen: boolean;
   inspectorTab:
   | 'overview'
+  | 'services'
   | 'architecture'
   | 'integrations'
   | 'security'
@@ -305,7 +319,7 @@ interface KshetraStoreState {
     imageBase64?: string;
     imageMimeType?: 'image/png' | 'image/jpeg' | 'image/webp';
     audioBase64?: string;
-    audioMimeType?: 'audio/webm' | 'audio/wav' | 'audio/mp3' | 'audio/ogg';
+    audioMimeType?: 'audio/webm' | 'audio/wav' | 'audio/mp3' | 'audio/ogg' | 'audio/mp4';
     isVoiceSimulated?: boolean;
     autoDispatch?: boolean;
   }) => Promise<Incident | null>;
@@ -338,6 +352,14 @@ interface KshetraStoreState {
     bountyInr: number
   ) => void;
   advanceResourceBountyAction: (resourceId: string, nextStatus: BountyStatus, evidence?: string) => void;
+
+  // Vendor Deliveries
+  rerouteVendorDelivery: (deliveryId: string) => void;
+  updateVendorDeliveryStatus: (
+    deliveryId: string,
+    nextStatus: VendorDeliveryStatus,
+    options?: { note?: string; offlineSource?: boolean }
+  ) => void;
 
   // Readiness & Notifications
   toggleReadinessItem: (itemId: string) => void;
@@ -552,6 +574,9 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
   firebaseSession: null,
   operatingMode: 'demo',
   firestoreReachable: false,
+  firebaseRulesReady: false,
+  firebaseReadinessMessage:
+    'Connected mode unavailable: Firebase keys not configured (using Local Offline Mode).',
   geminiConfigured: false,
   geminiStatus: 'unconfigured',
   whatsappConfigured: false,
@@ -725,9 +750,14 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       }
 
       if (hasValidFirebaseConfig()) {
-        const conn = await testFirestoreConnection();
+        const [conn, readiness] = await Promise.all([
+          testFirestoreConnection(),
+          getFirebaseConnectionReadiness(),
+        ]);
         set((s) => ({
           firestoreReachable: conn.reachable,
+          firebaseRulesReady: readiness.rulesReady,
+          firebaseReadinessMessage: readiness.message,
           operatingMode: computeOperatingMode({
             simulateNetworkDrop: s.simulateNetworkDrop,
             session: s.session,
@@ -749,6 +779,12 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
               firestoreReachable: state.firestoreReachable,
               offlineQueueCount: state.offlineQueue.length,
             }),
+          });
+          void getFirebaseConnectionReadiness().then((r) => {
+            set({
+              firebaseRulesReady: r.rulesReady,
+              firebaseReadinessMessage: r.message,
+            });
           });
         } else {
           set((prev) => ({
@@ -1266,9 +1302,26 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       return inc;
     });
 
-    // Deduplicated congestion warnings (plain English)
+    // Deduplicated congestion & explicit >100% capacity warnings (plain English)
     for (const z of stepResult.zones) {
-      if (z.occupancyPercentage >= ws.event.interventionThresholdPct) {
+      if (z.occupancyPercentage > 100) {
+        const overKey = `overcapacity-${z.id}-${Math.floor(nowMs / 60_000)}`;
+        if (!ws.notifications.some((n) => n.dedupeKey === overKey)) {
+          newNotifications.push({
+            id: `notif-${overKey}`,
+            eventId: ws.event.id,
+            type: 'congestion_warning',
+            priority: 'critical',
+            title: `OVER CAPACITY: ${z.name} (${z.occupancyPercentage.toFixed(1)}%)`,
+            message: `${z.name} exceeded 100% safe capacity (${z.currentOccupants}/${z.configuredCapacity}). Pause arrivals and evacuate immediately.`,
+            relatedEntityId: z.id,
+            relatedModule: 'crowd',
+            timestampIso: nowIso,
+            read: false,
+            dedupeKey: overKey,
+          });
+        }
+      } else if (z.occupancyPercentage >= ws.event.interventionThresholdPct) {
         const dedupeKey = `congestion-review-${z.id}-${Math.floor(nowMs / 60_000)}`;
         if (!ws.notifications.some((n) => n.dedupeKey === dedupeKey)) {
           newNotifications.push({
@@ -1285,6 +1338,31 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             dedupeKey,
           });
         }
+      }
+    }
+
+    // Evaluate vendor delivery delays against blocked routes & scheduled arrival times
+    const vendorEval = evaluateVendorDeliveries(
+      ws.vendorDeliveries ?? [],
+      stepResult.routes,
+      nowMs
+    );
+    for (const delayedItem of vendorEval.newlyDelayed) {
+      const vdKey = `vendor-delay-${delayedItem.id}-${Math.floor(nowMs / 120_000)}`;
+      if (!ws.notifications.some((n) => n.dedupeKey === vdKey)) {
+        newNotifications.push({
+          id: `notif-${vdKey}`,
+          eventId: ws.event.id,
+          type: 'resource_shortage',
+          priority: 'warning',
+          title: `Vendor Delivery Delayed: ${delayedItem.vendorName}`,
+          message: delayedItem.delayReason ?? `${delayedItem.itemSummary} needs route check.`,
+          relatedEntityId: delayedItem.id,
+          relatedModule: 'vendor-deliveries',
+          timestampIso: nowIso,
+          read: false,
+          dedupeKey: vdKey,
+        });
       }
     }
 
@@ -1666,6 +1744,7 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       ledDisplays: nextLeds,
       paAnnouncements: nextPaAnnouncements,
       auditEvents: nextAuditEvents,
+      vendorDeliveries: vendorEval.deliveries,
       interventions: nextInterventions.slice(0, 30),
       snapshots: nextSnapshots,
       notifications: updatedNotifications,
@@ -2349,10 +2428,25 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             },
           ]
           : [];
+      const vendorEval = evaluateVendorDeliveries(ws.vendorDeliveries ?? [], nextRoutes, Date.now());
+      const delayNotifs: OperationalNotification[] = vendorEval.newlyDelayed.map((d) => ({
+        id: nextUniqueId(`notif-vd-${d.id}`),
+        eventId: ws.event.id,
+        type: 'resource_shortage',
+        priority: 'warning',
+        title: `Delivery Delayed: ${d.vendorName}`,
+        message: d.delayReason ?? 'Delivery route blocked — safe non-emergency reroute required.',
+        relatedEntityId: d.id,
+        relatedModule: 'vendor-deliveries',
+        timestampIso: nowIso,
+        read: false,
+        dedupeKey: `vd-delay-${d.id}-${Date.now()}`,
+      }));
       return {
         ...ws,
         routes: nextRoutes,
         responders: nextResponders,
+        vendorDeliveries: vendorEval.deliveries,
         auditEvents: [...ws.auditEvents, audit],
         operatorTimeline: appendOperatorAction(
           ws,
@@ -2361,7 +2455,7 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
           nowIso,
           { routeId }
         ),
-        notifications: [...blockNotifs, ...extraNotifs, ...ws.notifications].slice(0, 40),
+        notifications: [...blockNotifs, ...delayNotifs, ...extraNotifs, ...ws.notifications].slice(0, 40),
       };
     }, true);
     if (updatedAgentsSnapshot) {
@@ -2407,8 +2501,20 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
     const nowIso = new Date().toISOString();
     const isOffline = s.simulateNetworkDrop || (typeof navigator !== 'undefined' && navigator.onLine === false);
     const langHint = input.preferredLanguage ?? s.incomingLanguageHint;
+    const cleanText = (input.text ?? '').trim();
 
-    const dedupeKey = `${targetEventId}:${input.text.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+    if (cleanText.length < 2 && !(input.audioBase64 && input.audioMimeType)) {
+      s.pushToast({
+        tone: 'warning',
+        title: 'Message or audio clip required',
+        detail: 'Enter a short description or record a voice clip before submitting.',
+      });
+      return null;
+    }
+
+    const dedupeKey = cleanText
+      ? `${targetEventId}:${cleanText.toLowerCase().replace(/\s+/g, ' ')}`
+      : `${targetEventId}:audio:${input.audioMimeType}:${input.audioBase64?.length ?? 0}:${Math.floor(Date.now() / 4000)}`;
     if (inFlightIngestKeys.has(dedupeKey)) {
       s.pushToast({
         tone: 'info',
@@ -2419,21 +2525,37 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
     }
     inFlightIngestKeys.add(dedupeKey);
 
+    const msgId = nextUniqueId('msg');
+    const incidentId = nextUniqueId('inc');
+
     try {
       let parsed: ParsedIncidentResult;
       if (isOffline) {
         parsed = parseIncidentLocally({
-          text: input.text,
+          text: cleanText,
           preferredLanguage: langHint,
           zones: ws.zones,
           isVoiceSimulated: input.isVoiceSimulated,
+          hasAudioClip: Boolean(input.audioBase64),
         });
         const qItem: OfflineQueueItem = {
           id: nextUniqueId('oq'),
           idempotencyKey: `idem-inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           eventId: targetEventId,
           kind: 'incident_report',
-          payload: { text: input.text, channel: input.channel, preferredLanguage: langHint },
+          payload: {
+            text: cleanText,
+            channel: input.channel,
+            preferredLanguage: langHint,
+            ...(input.audioBase64 && input.audioMimeType
+              ? {
+                  audioBase64: input.audioBase64,
+                  audioMimeType: input.audioMimeType,
+                  fieldMessageId: msgId,
+                  incidentId,
+                }
+              : {}),
+          },
           createdAtIso: nowIso,
           retryCount: 0,
           status: 'pending',
@@ -2453,7 +2575,7 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             headers,
             body: JSON.stringify({
               eventId: targetEventId,
-              text: input.text,
+              text: cleanText,
               preferredLanguage: langHint,
               channel: input.channel,
               imageBase64: input.imageBase64,
@@ -2483,10 +2605,11 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         } catch (err) {
           s.captureException('network', err instanceof Error ? err.message : 'Ingest fallback triggered', '/api/v1/ingest');
           parsed = parseIncidentLocally({
-            text: input.text,
+            text: cleanText,
             preferredLanguage: langHint,
             zones: ws.zones,
             isVoiceSimulated: input.isVoiceSimulated,
+            hasAudioClip: Boolean(input.audioBase64),
           });
         }
       }
@@ -2500,22 +2623,49 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       if (!targetWs) return null;
 
       const zone = targetWs.zones.find((z) => z.id === parsed.resolvedZoneId) ?? targetWs.zones[0];
+      const pendingTranscription = Boolean(
+        input.audioBase64 && cleanText.length < 2 && parsed.aiSource !== 'gemini'
+      );
+      const transcriptionSource: FieldMessage['transcriptionSource'] = input.isVoiceSimulated
+        ? 'simulated_sample'
+        : pendingTranscription
+          ? 'pending_offline'
+          : parsed.aiSource === 'gemini'
+            ? 'gemini'
+            : undefined;
       const fieldMsg: FieldMessage = {
-        id: nextUniqueId('msg'),
+        id: msgId,
         eventId: targetEventId,
         channel: input.channel,
         originalText: parsed.originalMessage,
         detectedLanguage: parsed.detectedLanguage,
         transcription: parsed.transcription,
-        transcriptionSource: input.isVoiceSimulated ? 'simulated_sample' : parsed.aiSource === 'gemini' ? 'gemini' : undefined,
+        pendingTranscription,
+        transcriptionSource,
         translatedText: parsed.englishTranslation,
-        attachmentName: input.imageMimeType ? 'Photo Evidence' : undefined,
+        attachmentName: input.imageMimeType
+          ? 'Photo Evidence'
+          : input.audioMimeType
+            ? 'Voice Clip'
+            : undefined,
         senderName: input.senderName ?? latestState.session.displayName,
         senderUid: latestState.session.uid,
         createdAtIso: nowIso,
         aiSource: parsed.aiSource,
+        modelUsed: parsed.modelUsed,
         confidence: parsed.confidence,
       };
+
+      const matchedDelivery =
+        parsed.category === 'vendor_delivery_issue'
+          ? (targetWs.vendorDeliveries ?? []).find(
+              (d) =>
+                d.status !== 'delivered' &&
+                (d.status === 'delayed' ||
+                  d.destinationZoneId === zone.id ||
+                  d.originZoneId === zone.id)
+            ) ?? (targetWs.vendorDeliveries ?? []).find((d) => d.status !== 'delivered')
+          : undefined;
 
       // Semantic deduplication: merge additional reports for an active unresolved incident in the same zone & category
       const existingActive = targetWs.incidents.find(
@@ -2536,6 +2686,7 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
               inc.id === existingActive.id
                 ? {
                   ...inc,
+                  linkedVendorDeliveryId: inc.linkedVendorDeliveryId ?? matchedDelivery?.id,
                   notes: [...inc.notes, noteLine],
                   updatedAtIso: nowIso,
                 }
@@ -2574,7 +2725,6 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         return get().getActiveWorkspace().incidents.find((i) => i.id === existingActive.id) ?? existingActive;
       }
 
-      const incidentId = nextUniqueId('inc');
       const newIncident: Incident = {
         id: incidentId,
         eventId: targetEventId,
@@ -2600,6 +2750,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         requiresHumanReview: parsed.requiresHumanReview,
         reviewReasons: parsed.reviewReasons,
         aiSource: parsed.aiSource,
+        modelUsed: parsed.modelUsed,
+        linkedVendorDeliveryId: matchedDelivery?.id,
         status: parsed.requiresHumanReview ? 'reported' : 'triaged',
         slaBreached: false,
         notes: [],
@@ -2612,7 +2764,7 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             timestampIso: nowIso,
             actorId: latestState.session.uid,
             actorRole: latestState.session.role,
-            note: `Ingested via ${input.channel} (${parsed.aiSource})`,
+            note: `Ingested via ${input.channel} (${parsed.aiSource}${parsed.modelUsed ? ` · ${parsed.modelUsed}` : ''})`,
           },
         ],
       };
@@ -3444,6 +3596,198 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
     }
   },
 
+  rerouteVendorDelivery: (deliveryId) => {
+    const s = get();
+    if (s.session.role !== 'coordinator') {
+      s.pushToast({ tone: 'error', title: 'Coordinator role required to reroute vendor deliveries' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    let errorMsg: string | undefined;
+    let reroutedVendor = deliveryId;
+    let routePathText = '';
+
+    s.updateActiveWorkspace((ws) => {
+      const deliveries = ws.vendorDeliveries ?? [];
+      const target = deliveries.find((d) => d.id === deliveryId);
+      if (!target) {
+        errorMsg = 'Vendor delivery record not found.';
+        return ws;
+      }
+      reroutedVendor = target.vendorName;
+      const reroute = findVendorReroutePath(
+        target.originZoneId,
+        target.destinationZoneId,
+        ws.routes,
+        ws.zones
+      );
+      if (!reroute.reachable || reroute.usedEmergencyCorridor) {
+        errorMsg =
+          reroute.warning ??
+          'No open non-emergency service lane available; Emergency Lane remains reserved.';
+        return ws;
+      }
+      routePathText = reroute.zoneIds.join(' -> ');
+      const updatedDeliveries = deliveries.map((d) =>
+        d.id === deliveryId
+          ? {
+              ...d,
+              assignedRouteIds: reroute.routeIds,
+              routeZoneIds: reroute.zoneIds,
+              etaMinutes: reroute.etaMinutes,
+              status: d.status === 'delayed' || d.status === 'scheduled' ? ('dispatched' as const) : d.status,
+              delayReason: undefined,
+              updatedAtIso: nowIso,
+            }
+          : d
+      );
+      const audit = createAuditRecord({
+        id: nextUniqueId('audit'),
+        existingChain: ws.auditEvents,
+        eventId: ws.event.id,
+        timestampIso: nowIso,
+        actorId: s.session.uid,
+        actorRole: s.session.role,
+        action: 'VENDOR_DELIVERY_REROUTED',
+        entityType: 'resource',
+        entityId: deliveryId,
+        previousState: target.routeZoneIds.join(' -> '),
+        newState: `${routePathText} [Emergency Lane excluded]`,
+      });
+      return {
+        ...ws,
+        vendorDeliveries: updatedDeliveries,
+        auditEvents: [...ws.auditEvents, audit],
+      };
+    }, true);
+
+    if (errorMsg) {
+      s.pushToast({ tone: 'error', title: 'Vendor reroute blocked', detail: errorMsg });
+    } else {
+      s.pushToast({
+        tone: 'success',
+        title: `Rerouted ${reroutedVendor}`,
+        detail: `Safe service lane: ${routePathText} (Emergency Lane kept clear).`,
+      });
+    }
+  },
+
+  updateVendorDeliveryStatus: (deliveryId, nextStatus, options) => {
+    const s = get();
+    const nowIso = new Date().toISOString();
+    let errorMsg: string | undefined;
+    let vendorLabel = deliveryId;
+    let completedReadinessTitle: string | undefined;
+
+    s.updateActiveWorkspace((ws) => {
+      const deliveries = ws.vendorDeliveries ?? [];
+      const target = deliveries.find((d) => d.id === deliveryId);
+      if (!target) {
+        errorMsg = 'Vendor delivery record not found.';
+        return ws;
+      }
+      vendorLabel = target.vendorName;
+      const result = applyVendorDeliveryTransition(
+        target,
+        nextStatus,
+        s.session.displayName,
+        nowIso,
+        options?.note
+      );
+      if (!result.ok) {
+        errorMsg = result.error;
+        return ws;
+      }
+
+      let nextReadiness = ws.readinessChecklist;
+      let nextAudit = ws.auditEvents;
+
+      const statusAudit = createAuditRecord({
+        id: nextUniqueId('audit'),
+        existingChain: nextAudit,
+        eventId: ws.event.id,
+        timestampIso: nowIso,
+        actorId: s.session.uid,
+        actorRole: s.session.role,
+        action: `VENDOR_DELIVERY_${nextStatus.toUpperCase()}`,
+        entityType: 'resource',
+        entityId: deliveryId,
+        previousState: target.status,
+        newState: `${nextStatus}${options?.note ? ` (${options.note})` : ''}`,
+      });
+      nextAudit = [...nextAudit, statusAudit];
+
+      if (nextStatus === 'delivered' && target.linkedReadinessItemId) {
+        const linkedItem = ws.readinessChecklist.find((c) => c.id === target.linkedReadinessItemId);
+        if (linkedItem && !linkedItem.completed) {
+          completedReadinessTitle = linkedItem.title;
+          nextReadiness = ws.readinessChecklist.map((c) =>
+            c.id === target.linkedReadinessItemId
+              ? { ...c, completed: true, updatedAtIso: nowIso }
+              : c
+          );
+          const readyAudit = createAuditRecord({
+            id: nextUniqueId('audit'),
+            existingChain: nextAudit,
+            eventId: ws.event.id,
+            timestampIso: nowIso,
+            actorId: s.session.uid,
+            actorRole: 'system',
+            action: 'READINESS_ITEM_AUTO_COMPLETED',
+            entityType: 'readiness',
+            entityId: linkedItem.id,
+            previousState: 'pending',
+            newState: `completed via delivery ${target.vendorName}`,
+          });
+          nextAudit = [...nextAudit, readyAudit];
+        }
+      }
+
+      return {
+        ...ws,
+        vendorDeliveries: deliveries.map((d) => (d.id === deliveryId ? result.updated : d)),
+        readinessChecklist: nextReadiness,
+        auditEvents: nextAudit,
+      };
+    }, true);
+
+    if (errorMsg) {
+      s.pushToast({ tone: 'error', title: 'Delivery update rejected', detail: errorMsg });
+      return;
+    }
+
+    if (
+      !options?.offlineSource &&
+      (s.simulateNetworkDrop || (typeof navigator !== 'undefined' && navigator.onLine === false))
+    ) {
+      const qItem: OfflineQueueItem = {
+        id: nextUniqueId('oq'),
+        idempotencyKey: `idem-vd-${deliveryId}-${nextStatus}-${Date.now()}`,
+        eventId: s.activeEventId,
+        kind: 'vendor_delivery_update',
+        payload: {
+          deliveryId,
+          nextStatus,
+          note: options?.note,
+        },
+        createdAtIso: nowIso,
+        retryCount: 0,
+        status: 'pending',
+      };
+      void enqueueOfflineItem(qItem);
+      set((prev) => ({ offlineQueue: [...prev.offlineQueue, qItem] }));
+      void saveLocalWorkspace(get().getActiveWorkspace());
+    }
+
+    s.pushToast({
+      tone: 'success',
+      title: `${vendorLabel}: marked ${nextStatus.replace(/_/g, ' ')}`,
+      detail: completedReadinessTitle
+        ? `Readiness auto-checked: "${completedReadinessTitle}"`
+        : undefined,
+    });
+  },
+
   toggleReadinessItem: (itemId) => {
     const s = get();
     const nowIso = new Date().toISOString();
@@ -3548,7 +3892,12 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
           const text = typeof item.payload.text === 'string' ? item.payload.text : '';
           const channel = typeof item.payload.channel === 'string' ? item.payload.channel : 'volunteer_pwa';
           const preferredLanguage = typeof item.payload.preferredLanguage === 'string' ? item.payload.preferredLanguage : 'auto';
-          if (text.trim().length > 0 && typeof fetch === 'function') {
+          const audioBase64 = typeof item.payload.audioBase64 === 'string' ? item.payload.audioBase64 : undefined;
+          const audioMimeType = typeof item.payload.audioMimeType === 'string' ? item.payload.audioMimeType : undefined;
+          const fieldMessageId = typeof item.payload.fieldMessageId === 'string' ? item.payload.fieldMessageId : undefined;
+          const incidentId = typeof item.payload.incidentId === 'string' ? item.payload.incidentId : undefined;
+
+          if ((text.trim().length > 0 || (audioBase64 && audioMimeType)) && typeof fetch === 'function') {
             const headers = await apiAuthHeaders(s.session, { 'Content-Type': 'application/json' });
             const resp = await fetch('/api/v1/ingest', {
               method: 'POST',
@@ -3558,12 +3907,56 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
                 text,
                 preferredLanguage,
                 channel,
+                ...(audioBase64 && audioMimeType ? { audioBase64, audioMimeType } : {}),
               }),
             }).catch(() => null);
             if (resp && resp.status >= 400 && resp.status < 500 && resp.status !== 429) {
               const errBody = await resp.json().catch(() => ({ error: 'Validation rejected by server' }));
               conflictNotes.set(item.id, errBody.error || `Rejected (HTTP ${resp.status})`);
               continue;
+            }
+            if (resp && resp.ok && (fieldMessageId || incidentId)) {
+              const data = await resp.json().catch(() => null);
+              const parsed = data?.parsed as ParsedIncidentResult | undefined;
+              if (parsed) {
+                get().updateWorkspaceById(item.eventId, (curr) => ({
+                  ...curr,
+                  fieldMessages: curr.fieldMessages.map((fm) =>
+                    fm.id === fieldMessageId
+                      ? {
+                          ...fm,
+                          originalText: parsed.originalMessage || fm.originalText,
+                          detectedLanguage: parsed.detectedLanguage,
+                          transcription: parsed.transcription ?? parsed.originalMessage,
+                          pendingTranscription: false,
+                          transcriptionSource: parsed.aiSource === 'gemini' ? 'gemini' : 'pending_offline',
+                          translatedText: parsed.englishTranslation,
+                          aiSource: parsed.aiSource,
+                          modelUsed: parsed.modelUsed,
+                          confidence: parsed.confidence,
+                        }
+                      : fm
+                  ),
+                  incidents: curr.incidents.map((inc) =>
+                    inc.id === incidentId
+                      ? {
+                          ...inc,
+                          originalMessage: parsed.originalMessage || inc.originalMessage,
+                          translatedMessage: parsed.englishTranslation,
+                          detectedLanguage: parsed.detectedLanguage,
+                          transcription: parsed.transcription,
+                          category: parsed.category,
+                          severity: parsed.severity,
+                          aiSource: parsed.aiSource,
+                          modelUsed: parsed.modelUsed,
+                          requiresHumanReview: parsed.requiresHumanReview,
+                          reviewReasons: parsed.reviewReasons,
+                          updatedAtIso: new Date().toISOString(),
+                        }
+                      : inc
+                  ),
+                }));
+              }
             }
           }
         } else if (item.kind === 'assignment_update') {
@@ -3590,6 +3983,56 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
           if (!exists) {
             conflictNotes.set(item.id, 'Checklist item no longer exists.');
             continue;
+          }
+        } else if (item.kind === 'vendor_delivery_update') {
+          const deliveryId = typeof item.payload.deliveryId === 'string' ? item.payload.deliveryId : '';
+          const nextStatus = item.payload.nextStatus as VendorDeliveryStatus | undefined;
+          const note = typeof item.payload.note === 'string' ? item.payload.note : undefined;
+          const liveDelivery = (targetWs.vendorDeliveries ?? []).find((d) => d.id === deliveryId);
+          if (!liveDelivery || !nextStatus) {
+            conflictNotes.set(item.id, 'Vendor delivery record no longer exists.');
+            continue;
+          }
+          if (
+            (liveDelivery.status === 'delivered' || liveDelivery.status === 'rejected') &&
+            liveDelivery.status !== nextStatus
+          ) {
+            conflictNotes.set(
+              item.id,
+              `Conflict: ${liveDelivery.vendorName} was already marked ${liveDelivery.status} before offline sync.`
+            );
+            continue;
+          }
+          if (liveDelivery.status !== nextStatus) {
+            const transition = applyVendorDeliveryTransition(
+              liveDelivery,
+              nextStatus,
+              s.session.displayName,
+              new Date().toISOString(),
+              note
+            );
+            if (!transition.ok) {
+              conflictNotes.set(item.id, transition.error);
+              continue;
+            }
+            get().updateWorkspaceById(item.eventId, (curr) => {
+              const nowIso = new Date().toISOString();
+              let nextReadiness = curr.readinessChecklist;
+              if (nextStatus === 'delivered' && liveDelivery.linkedReadinessItemId) {
+                nextReadiness = curr.readinessChecklist.map((c) =>
+                  c.id === liveDelivery.linkedReadinessItemId
+                    ? { ...c, completed: true, updatedAtIso: nowIso }
+                    : c
+                );
+              }
+              return {
+                ...curr,
+                vendorDeliveries: (curr.vendorDeliveries ?? []).map((d) =>
+                  d.id === deliveryId ? transition.updated : d
+                ),
+                readinessChecklist: nextReadiness,
+              };
+            });
           }
         }
 
@@ -3708,17 +4151,15 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         name: 'Cloud Firestore',
         status: isOffline
           ? 'unavailable'
-          : s.firestoreReachable
-            ? s.session.isDemo
+          : s.firestoreReachable && s.firebaseRulesReady && !s.session.isDemo
+            ? 'connected'
+            : s.firestoreReachable
               ? 'available'
-              : 'connected'
-            : 'error',
-        detail: s.firestoreReachable
-          ? 'Firestore database reachable with Eight Pillars rules deployed.'
-          : 'Firestore unreachable or offline.',
+              : 'error',
+        detail: s.firebaseReadinessMessage,
         setupSteps: [
           'firestore.rules governs event-scoped RBAC and append-only audit logs.',
-          'Authenticate with a verified email account to sync live cloud state.',
+          'Deploy rules (`firebase deploy --only firestore:rules`) and sign in with a verified email.',
         ],
       },
       {
@@ -4147,6 +4588,23 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       );
       if (waterUnit) {
         get().dispatchResourceUnit(waterUnit.id, 'central-plaza', 40, 150);
+      }
+    }
+
+    // Stage 3B (47–55s): Vendor Delivery Delay, Non-Emergency Reroute & Medical Readiness Auto-Check
+    if (prevT < 47 && nextT >= 47) {
+      stageTitle = '03B · Vendor Delivery Reroute & Readiness';
+      stageCaption =
+        'Stage 3B (47–55s): Delayed Medical Tent water delivery rerouted safely (Emergency Lane excluded) -> marked Delivered -> Readiness checked.';
+      const wsVd = get().getActiveWorkspace();
+      const delayedMedWater = (wsVd.vendorDeliveries ?? []).find(
+        (d) => d.id.endsWith('-vd-med-water') && d.status !== 'delivered'
+      );
+      if (delayedMedWater) {
+        get().rerouteVendorDelivery(delayedMedWater.id);
+        get().updateVendorDeliveryStatus(delayedMedWater.id, 'delivered', {
+          note: 'Demo delivery confirmed at Medical Tent; readiness verified.',
+        });
       }
     }
 

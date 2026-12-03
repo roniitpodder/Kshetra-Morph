@@ -463,12 +463,15 @@ export function createKshetraServerApp(options: ServerAppOptions = {}) {
   app.use('/api/v1', rateLimitMiddleware(RATE_LIMIT_MAX_GENERAL, 'api'));
 
   app.get('/api/v1/health', (_req, res) => {
+    const gemini = getGeminiStatusSummary();
     res.json({
       ok: true,
       service: 'kshetra-morph-api',
       timestampIso: new Date().toISOString(),
       geminiConfigured: isGeminiConfigured(),
-      geminiModel: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+      geminiModel: gemini.model,
+      geminiFallbackModels: gemini.fallbackModels,
+      lastModelUsed: gemini.lastModelUsed,
       rateLimitPerMin: RATE_LIMIT_MAX_GENERAL,
       aiRateLimitPerMin: RATE_LIMIT_MAX_AI,
     });
@@ -598,7 +601,7 @@ export function createKshetraServerApp(options: ServerAppOptions = {}) {
     if (!ws) return;
 
     const result = await ingestIncidentWithGeminiOrFallback({
-      text: parsedBody.data.text,
+      text: parsedBody.data.text ?? '',
       preferredLanguage: parsedBody.data.preferredLanguage,
       zones: ws.zones,
       imageBase64: parsedBody.data.imageBase64,
@@ -613,6 +616,7 @@ export function createKshetraServerApp(options: ServerAppOptions = {}) {
       parsed: result.parsed,
       latencyMs: result.latencyMs,
       fallbackReason: result.fallbackReason,
+      modelUsed: result.modelUsed,
     });
   });
 
@@ -644,6 +648,12 @@ export function createKshetraServerApp(options: ServerAppOptions = {}) {
     const ws = resolveAuthorizedWorkspace(req, res, req.query.eventId);
     if (!ws) return;
     res.json({ resources: ws.resources, bountyLedger: ws.bountyLedger });
+  });
+
+  app.get('/api/v1/vendor-deliveries', (req, res) => {
+    const ws = resolveAuthorizedWorkspace(req, res, req.query.eventId);
+    if (!ws) return;
+    res.json({ vendorDeliveries: ws.vendorDeliveries });
   });
 
   app.get('/api/v1/simulation', (req, res) => {

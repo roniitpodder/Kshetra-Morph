@@ -35,11 +35,13 @@ export const CommandPalette: React.FC = () => {
       { id: 'cam-top', label: 'Camera: Top-Down View', run: () => triggerCameraPreset('top_down') },
       { id: 'cam-plaza', label: 'Camera: Focus Central Plaza', run: () => triggerCameraPreset('central_plaza') },
       { id: 'cam-corridor', label: 'Camera: Focus Emergency Corridor', run: () => triggerCameraPreset('emergency_corridor') },
+      { id: 'mod-vendor', label: 'Open Vendor Deliveries & Gate Logistics', run: () => setActiveModule('vendor-deliveries') },
       { id: 'mod-res', label: 'Open Resources & Emergency Corridors', run: () => setActiveModule('resources') },
       { id: 'mod-replay', label: 'Open What-If Replay (Counterfactual Lab)', run: () => setActiveModule('replay') },
       { id: 'mod-readiness', label: 'Open Event Readiness & Thresholds', run: () => setActiveModule('readiness') },
-      { id: 'mod-reports', label: 'Open Operational Reports & Audit Ledger', run: () => setActiveModule('reports') },
+      { id: 'mod-reports', label: 'Open After-Action Report & Audit Ledger', run: () => setActiveModule('reports') },
       { id: 'pwa-prev', label: 'Open Volunteer Mobile App (390px Preview)', run: () => setMobilePreviewOpen(true) },
+      { id: 'inspector-services', label: 'Open Tech & Services (Real vs Simulated Matrix)', run: () => setInspectorOpen(true, 'services') },
       { id: 'inspector', label: 'Open Engineering & Security Inspector', run: () => setInspectorOpen(true, 'overview') },
     ];
     for (const z of ws.zones) {

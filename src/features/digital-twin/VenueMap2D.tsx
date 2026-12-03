@@ -98,7 +98,8 @@ export const VenueMap2D: React.FC = () => {
             zone.id === 'gate-b' && (zone.congestionRisk === 'high' || zone.congestionRisk === 'critical')
           );
 
-          const color = isBlocked
+          const isOverCapacity = zone.occupancyPercentage > 100;
+          const color = isBlocked || isOverCapacity
             ? '#EF4444'
             : zone.kind === 'corridor'
             ? '#10B981'
@@ -130,9 +131,9 @@ export const VenueMap2D: React.FC = () => {
                 height={h}
                 rx="8"
                 fill={color}
-                fillOpacity={isBlocked ? 0.25 : isSelected ? 0.28 : 0.14}
+                fillOpacity={isBlocked || isOverCapacity ? 0.25 : isSelected ? 0.28 : 0.14}
                 stroke={isSelected ? '#0284C7' : color}
-                strokeWidth={isRestricted || isGateBCongested || isGateAAutoSuspended || isPlazaRegulated ? 3 : isSelected ? 2.5 : 1.5}
+                strokeWidth={isRestricted || isOverCapacity || isGateBCongested || isGateAAutoSuspended || isPlazaRegulated ? 3 : isSelected ? 2.5 : 1.5}
                 strokeDasharray={isRestricted || isGateAAutoSuspended || isPlazaRegulated ? '6 4' : undefined}
               />
               <text
@@ -153,6 +154,8 @@ export const VenueMap2D: React.FC = () => {
                   ? 'RESTRICTED'
                   : isBlocked
                   ? 'CLOSED'
+                  : isOverCapacity
+                  ? `OVER CAPACITY (${Math.round(zone.occupancyPercentage)}%)`
                   : isGateAAutoSuspended
                   ? 'HOLD · ENTRY PAUSED'
                   : zone.id === 'gate-b'

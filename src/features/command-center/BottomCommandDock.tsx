@@ -132,11 +132,12 @@ export const BottomCommandDock: React.FC = () => {
         {showPaCaption && latestPa && (
           <div
             data-testid="pa-caption-bar"
+            title="Simulated Public Address announcement synced with 3D venue notice boards"
             className="hud-surface rounded-xl px-3 py-1.5 flex items-center justify-between gap-3"
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-[10px] font-bold text-cyan-200 shrink-0">
-                [CC]
+                [CC] Simulated PA
               </span>
               <span className="text-xs text-slate-100 truncate">
                 {latestPa.englishCaption}

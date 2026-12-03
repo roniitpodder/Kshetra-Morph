@@ -628,6 +628,8 @@ export function stepCrowdSimulation(
 
   const deltas = new Map<string, number>();
   for (const z of zones) deltas.set(z.id, 0);
+  const plannedInbound = new Map<string, number>();
+  for (const z of zones) plannedInbound.set(z.id, 0);
 
   for (const [senderId, items] of outboundBySender.entries()) {
     const stock = Math.max(0, availableStock.get(senderId) ?? 0);
@@ -636,12 +638,28 @@ export function stepCrowdSimulation(
 
     let assignedFromSender = 0;
     for (const it of items) {
+      const destZone = zoneById.get(it.receiverId);
+      const destCap = destZone ? Math.max(0, destZone.configuredCapacity) : Infinity;
+      const destStart = destZone ? destZone.currentOccupants : 0;
+      const destInboundSoFar = plannedInbound.get(it.receiverId) ?? 0;
+      const destHeadroom =
+        destZone && destStart <= destCap
+          ? Math.max(0, destCap - destStart - destInboundSoFar)
+          : destZone && destStart > destCap
+            ? 0
+            : Infinity;
+
       let actualTransfer =
         scale < 1
           ? Math.floor(it.integerUnits * scale)
           : it.integerUnits;
-      actualTransfer = Math.min(actualTransfer, Math.max(0, stock - assignedFromSender));
+      actualTransfer = Math.min(
+        actualTransfer,
+        Math.max(0, stock - assignedFromSender),
+        destHeadroom
+      );
       assignedFromSender += actualTransfer;
+      plannedInbound.set(it.receiverId, destInboundSoFar + actualTransfer);
 
       deltas.set(it.senderId, (deltas.get(it.senderId) ?? 0) - actualTransfer);
       deltas.set(it.receiverId, (deltas.get(it.receiverId) ?? 0) + actualTransfer);
@@ -713,6 +731,20 @@ export function stepCrowdSimulation(
     );
     zone.occupancyPercentage = metrics.occupancyPercentage;
     zone.densityPerSqm = metrics.densityPerSqm;
+
+    if (zone.occupancyPercentage > 100) {
+      const overMsg = `OVER CAPACITY (>100%) — ${zone.currentOccupants}/${zone.configuredCapacity}`;
+      zone.operationalRestrictions = Array.from(
+        new Set([
+          ...zone.operationalRestrictions.filter((r) => !r.startsWith('OVER CAPACITY')),
+          overMsg,
+        ])
+      );
+    } else if (zone.operationalRestrictions.some((r) => r.startsWith('OVER CAPACITY'))) {
+      zone.operationalRestrictions = zone.operationalRestrictions.filter(
+        (r) => !r.startsWith('OVER CAPACITY')
+      );
+    }
 
     if (!zone.isGate) {
       const netT = netTransferRatePerMin.get(zone.id) ?? 0;
