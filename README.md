@@ -108,7 +108,7 @@ Kshetra-Morph is a full-stack spatial operating system that transforms instituti
 ## Testing & Verification
 
 ```bash
-# Run all 44 automated domain, vendor, multilingual, Gemini fallback & API tests (node:test via tsx)
+# Run all 45 automated domain, vendor, multilingual, Gemini fallback, reset & API tests (node:test via tsx)
 npm test
 
 # Run reproducible 1,000-tick physics, counterfactual & SHA-256 audit benchmarks

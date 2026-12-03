@@ -73,6 +73,7 @@ import {
   loadMetaValue,
   loadOfflineQueue,
   removeOfflineItem,
+  resetCompleteLocalStorageAndCaches,
   resetLocalDemoWorkspaces,
   saveLocalWorkspace,
   saveMetaValue,
@@ -289,6 +290,7 @@ interface KshetraStoreState {
   updateThresholds: (warningPct: number, interventionPct: number) => void;
   importWorkspaceSnapshot: (bundle: EventWorkspaceBundle) => void;
   resetDemoScenario: () => Promise<void>;
+  resetAllProjectData: (options?: { hardReload?: boolean }) => Promise<void>;
 
   // Simulation & Crowd
   setSimRunning: (running: boolean) => void;
@@ -1216,6 +1218,102 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       agents: syncAgentsWithZones([], active.zones, active.routes, active.event.representationRatio, active.event.simSeed, 0.1),
     });
     get().pushToast({ tone: 'info', title: 'Scenario reset to clean baseline' });
+  },
+
+  resetAllProjectData: async (options) => {
+    const s = get();
+    if (persistTimer && typeof window !== 'undefined') {
+      window.clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    activeDemoRunId += 1;
+
+    const freshWorkspaces = await resetCompleteLocalStorageAndCaches();
+    const active = freshWorkspaces[0];
+
+    if (typeof fetch === 'function') {
+      try {
+        const headers = await apiAuthHeaders(s.session, { 'Content-Type': 'application/json' });
+        await fetch('/api/v1/reset', { method: 'POST', headers });
+      } catch {
+        // Offline or isolated unit test without active server: local reset still completes cleanly
+      }
+    }
+
+    lastSnapshotSimSecByEvent.clear();
+    syncedIdempotencyKeys.clear();
+    inFlightIngestKeys.clear();
+    connectedAuditSyncQueue.clear();
+    persistSyncedIdempotencyKeys();
+
+    set({
+      workspaces: freshWorkspaces,
+      activeEventId: active.event.id,
+      simRunning: false,
+      simSpeed: 1,
+      surgeLevel: 25,
+      arrivalMultiplier: 1.0,
+      departureMultiplier: 1.0,
+      simElapsedSec: 0,
+      simulateNetworkDrop: false,
+      offlineQueue: [],
+      selectedZoneId: 'central-plaza',
+      selectedIncidentId: null,
+      cameraPreset: 'isometric',
+      activeModule: 'command-center',
+      inspectorOpen: false,
+      mobilePreviewOpen: false,
+      onboardingOpen: false,
+      howItWorksOpen: false,
+      guidedTourStep: null,
+      activeTestCase: null,
+      commandPaletteOpen: false,
+      notificationsOpen: false,
+      capturedExceptions: [],
+      telemetry: {
+        apiLatenciesMs: [],
+        aiIngestionLatenciesMs: [],
+        errorCount: 0,
+        lastSyncIso: null,
+        fpsEstimate: null,
+      },
+      judgeDemo: {
+        active: false,
+        paused: false,
+        elapsedSec: 0,
+        language: s.interfaceLanguage,
+        stageIndex: 0,
+        stageTitle: '',
+        stageCaption: '',
+      },
+      agents: syncAgentsWithZones(
+        [],
+        active.zones,
+        active.routes,
+        active.event.representationRatio,
+        active.event.simSeed,
+        0.1
+      ),
+    });
+
+    if (!s.session.isDemo && s.session.emailVerified) {
+      try {
+        await syncWorkspaceToFirestore(active);
+      } catch {
+        // Non-blocking: Firestore rules/permissions may restrict overwriting existing cloud records
+      }
+    }
+
+    if (options?.hardReload && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
+
+    get().pushToast({
+      tone: 'success',
+      title: 'Complete project reset done',
+      detail: 'Simulation, workspaces, local database, offline queue, server session & caches cleared.',
+    });
   },
 
   setSimRunning: (running) => set({ simRunning: running }),

@@ -859,6 +859,40 @@ export function createKshetraServerApp(options: ServerAppOptions = {}) {
     return res.json({ verification: verifyAuditChain(events) });
   });
 
+  app.post('/api/v1/reset', (req, res) => {
+    const demoKey = getCallerDemoKey(req);
+    const hadDemoSession = demoSessionWorkspaces.delete(demoKey);
+    let clearedConnectedCount = 0;
+
+    if (req.verifiedAuth?.emailVerified) {
+      const uid = req.verifiedAuth.uid;
+      for (const [evId, ws] of connectedWorkspaces.entries()) {
+        if (ws.event.ownerId === uid) {
+          connectedWorkspaces.delete(evId);
+          clearedConnectedCount += 1;
+        }
+      }
+      let auditModified = false;
+      for (const [evId, entry] of connectedAuditStore.entries()) {
+        if (entry.ownerId === uid) {
+          connectedAuditStore.delete(evId);
+          auditModified = true;
+        }
+      }
+      if (auditModified) {
+        flushAuditStoreAtomic();
+      }
+    }
+
+    return res.json({
+      ok: true,
+      resetScope: req.verifiedAuth?.emailVerified ? 'authenticated_and_session' : 'demo_session',
+      hadDemoSession,
+      clearedConnectedCount,
+      timestampIso: new Date().toISOString(),
+    });
+  });
+
   app.get('/api/v1/telemetry', (_req, res) => {
     res.json({
       requestCount: apiMetrics.requestCount,

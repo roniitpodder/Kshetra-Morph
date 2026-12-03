@@ -90,6 +90,41 @@ export async function resetLocalDemoWorkspaces(): Promise<EventWorkspaceBundle[]
   return [defaultWs, festivalWs];
 }
 
+export async function resetCompleteLocalStorageAndCaches(): Promise<EventWorkspaceBundle[]> {
+  const defaultWs = createSeedWorkspace();
+  const festivalWs = createSecondaryFestivalWorkspace();
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_WORKSPACES, STORE_OFFLINE_QUEUE, STORE_META], 'readwrite');
+      tx.objectStore(STORE_WORKSPACES).clear();
+      tx.objectStore(STORE_OFFLINE_QUEUE).clear();
+      tx.objectStore(STORE_META).clear();
+      tx.objectStore(STORE_WORKSPACES).put(defaultWs);
+      tx.objectStore(STORE_WORKSPACES).put(festivalWs);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Graceful fallback when IndexedDB is unavailable (e.g. Node tests)
+  }
+
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage?.clear();
+      window.sessionStorage?.clear();
+      if ('caches' in window && typeof window.caches?.keys === 'function') {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k)));
+      }
+    }
+  } catch {
+    // Ignore restricted storage contexts
+  }
+
+  return [defaultWs, festivalWs];
+}
+
 export async function loadOfflineQueue(): Promise<OfflineQueueItem[]> {
   try {
     const items = await withStore<OfflineQueueItem[]>(STORE_OFFLINE_QUEUE, 'readonly', (s) => s.getAll());

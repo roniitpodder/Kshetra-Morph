@@ -16,6 +16,8 @@ import {
   MoreHorizontal,
   Package,
   Plus,
+  RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -65,6 +67,7 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
   const setAuthModalOpen = useKshetraStore((s) => s.setAuthModalOpen);
   const setHowItWorksOpen = useKshetraStore((s) => s.setHowItWorksOpen);
   const startJudgeDemo = useKshetraStore((s) => s.startJudgeDemo);
+  const resetAllProjectData = useKshetraStore((s) => s.resetAllProjectData);
   const markNotificationRead = useKshetraStore((s) => s.markNotificationRead);
   const clearReadNotifications = useKshetraStore((s) => s.clearReadNotifications);
 
@@ -72,6 +75,8 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
   const [iosHintOpen, setIosHintOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [alertsExpanded, setAlertsExpanded] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -184,6 +189,17 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
           <Sparkles className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">90s Judge Demo</span>
           <span className="sm:hidden">Demo</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setResetConfirmOpen(true)}
+          aria-label="Reset All Project Data and Caches"
+          title="Reset simulation, database, offline queue & caches to a clean seed state"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-semibold whitespace-nowrap transition-colors"
+        >
+          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden lg:inline">Reset All</span>
         </button>
 
         <div ref={moreMenuRef} className="relative">
@@ -351,6 +367,22 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
                   <div>
                     <div className="font-medium">Problem → Solution &amp; Guide</div>
                     <div className="text-[11px] text-slate-400">Odisha event workflow &amp; judge test cases</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setResetConfirmOpen(true);
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-rose-500/15 text-xs text-rose-200 flex items-center gap-2.5"
+                >
+                  <RotateCcw className="w-4 h-4 text-rose-400 shrink-0" />
+                  <div>
+                    <div className="font-medium">Complete Project &amp; Cache Reset</div>
+                    <div className="text-[11px] text-rose-300/75">Clear simulation, database, offline queue &amp; caches</div>
                   </div>
                 </button>
               </div>
@@ -561,6 +593,79 @@ export const TopCommandBar: React.FC<{ onOpenCreateEvent: () => void }> = ({
           )}
         </div>
       </div>
+
+      {resetConfirmOpen && (
+        <div
+          role="dialog"
+          aria-label="Confirm Complete Project Reset"
+          onClick={(e) => {
+            if (!resetting && e.target === e.currentTarget) setResetConfirmOpen(false);
+          }}
+          className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md hud-surface-elevated rounded-2xl border border-rose-500/40 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 shrink-0">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-display text-base font-semibold text-slate-50">
+                  Reset Entire Project, Database &amp; Caches?
+                </h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  This restores Kshetra-Morph to a clean initial seed state by clearing:
+                </p>
+              </div>
+            </div>
+
+            <ul className="text-xs text-slate-300 bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-1.5 list-disc list-inside">
+              <li>Crowd simulation, surge sliders, gate locks &amp; 3D particles</li>
+              <li>Custom events, incidents, vendor deliveries &amp; readiness edits</li>
+              <li>IndexedDB local database, offline sync queue &amp; metadata</li>
+              <li>Browser localStorage, sessionStorage &amp; Service Worker cache</li>
+              <li>Server demo session / user workspace cache</li>
+            </ul>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => setResetConfirmOpen(false)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => {
+                  setResetting(true);
+                  void resetAllProjectData({ hardReload: false }).finally(() => {
+                    setResetting(false);
+                    setResetConfirmOpen(false);
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-semibold disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{resetting ? 'Resetting…' : 'Reset All Data'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => {
+                  setResetting(true);
+                  void resetAllProjectData({ hardReload: true });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-semibold disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Reset &amp; Reload Page</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

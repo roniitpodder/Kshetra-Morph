@@ -2081,3 +2081,82 @@ test('Crowd simulation caps zone occupancy at <= 100% under 5.0x surge while con
     routes = out.routes;
   }
 });
+
+test('Complete reset clears store simulation, offline queue, custom workspaces, UI state, and server session via POST /api/v1/reset', async () => {
+  const { useKshetraStore } = await import('../src/store/useKshetraStore');
+  await useKshetraStore.getState().resetDemoScenario();
+
+  // Mutate simulation, custom event, offline queue, and UI panels
+  useKshetraStore.getState().setSimRunning(true);
+  useKshetraStore.getState().setSurgeLevel(88);
+  useKshetraStore.getState().setActiveModule('reports');
+  useKshetraStore.getState().setSimulateNetworkDrop(true);
+  useKshetraStore.getState().toggleReadinessItem('chk-1');
+  useKshetraStore.getState().createEvent({
+    name: 'Temp Custom Event',
+    eventType: 'University Convocation & Festival',
+    venueName: 'North Ground',
+    city: 'Cuttack',
+    dateLabel: 'Today',
+    warningThresholdPct: 60,
+    interventionThresholdPct: 75,
+  });
+  assert.equal(useKshetraStore.getState().workspaces.length, 3);
+  assert.ok(useKshetraStore.getState().offlineQueue.length > 0);
+
+  await useKshetraStore.getState().resetAllProjectData({ hardReload: false });
+  const resetState = useKshetraStore.getState();
+  assert.equal(resetState.workspaces.length, 2, 'Custom workspaces must be cleared back to 2 seed events');
+  assert.equal(resetState.activeEventId, 'bhubaneswar-summit-2026');
+  assert.equal(resetState.simRunning, false);
+  assert.equal(resetState.surgeLevel, 25);
+  assert.equal(resetState.arrivalMultiplier, 1.0);
+  assert.equal(resetState.simulateNetworkDrop, false);
+  assert.equal(resetState.offlineQueue.length, 0);
+  assert.equal(resetState.activeModule, 'command-center');
+
+  // Verify Express POST /api/v1/reset clears demo session workspaces
+  process.env.KSHETRA_SKIP_SERVER_LISTEN = '1';
+  const { createKshetraServerApp } = await import('../server');
+  const app = createKshetraServerApp();
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const addr = server.address() as { port: number };
+    const base = `http://127.0.0.1:${addr.port}`;
+    const sessHeader = { 'Content-Type': 'application/json', 'x-demo-session-id': 'reset-sess-99' };
+
+    const createdRes = await fetch(`${base}/api/v1/events`, {
+      method: 'POST',
+      headers: sessHeader,
+      body: JSON.stringify({
+        name: 'Session Reset Target Event',
+        eventType: 'Government & Institutional Summit',
+        venueName: 'Main Hall',
+        city: 'Bhubaneswar',
+        dateLabel: 'Today',
+      }),
+    });
+    assert.equal(createdRes.status, 201);
+    const created = (await createdRes.json()) as { event: { id: string } };
+
+    const resetRes = await fetch(`${base}/api/v1/reset`, {
+      method: 'POST',
+      headers: sessHeader,
+    });
+    assert.equal(resetRes.status, 200);
+    const resetJson = (await resetRes.json()) as { ok: boolean; hadDemoSession: boolean };
+    assert.equal(resetJson.ok, true);
+    assert.equal(resetJson.hadDemoSession, true);
+
+    const checkDeleted = await fetch(
+      `${base}/api/v1/zones?eventId=${encodeURIComponent(created.event.id)}`,
+      { headers: { 'x-demo-session-id': 'reset-sess-99' } }
+    );
+    assert.equal(checkDeleted.status, 404, 'Custom session workspace should no longer exist after POST /api/v1/reset');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+

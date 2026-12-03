@@ -52,7 +52,7 @@ All measurements below were captured directly via `npm run bench` (`tsx scripts/
 ## 3. Observed Verification Evidence
 
 1. **TypeScript Static Check (`npm run lint` -> `tsc --noEmit`)**: Passed with `0` errors.
-2. **Automated Test Suite (`npm test` -> `tsx --test tests/domain.test.ts`)**: **`44 / 44` tests passed** (`~6.90s`), including vendor delivery delay/non-emergency reroute enforcement (Test 39), readiness auto-completion + offline vendor conflict flagging (Test 40), multilingual EN/HI/OR/BN + romanized classification without placeholder tags (Test 41), Zod audio-only schema validation (Test 42), Gemini 503 retry + `gemini-2.5-flash` fallback chain + local fallback (Test 43), and `<= 100%` zone headroom cap under 5.0x surge (Test 44).
+2. **Automated Test Suite (`npm test` -> `tsx --test tests/domain.test.ts`)**: **`45 / 45` tests passed**, including vendor delivery delay/non-emergency reroute enforcement (Test 39), readiness auto-completion + offline vendor conflict flagging (Test 40), multilingual EN/HI/OR/BN + romanized classification without placeholder tags (Test 41), Zod audio-only schema validation (Test 42), Gemini 503 retry + `gemini-2.5-flash` fallback chain + local fallback (Test 43), `<= 100%` zone headroom cap under 5.0x surge (Test 44), and complete project/cache/session reset via `POST /api/v1/reset` (Test 45).
 3. **Production Build (`npm run build` / `compile_applet`)**: Verified via Vite + TypeScript lint/compilation.
 4. **Benchmark Harness (`npm run bench`) & Smoke Script (`npm run smoke:e2e`)**: `npm run bench` passed with 0 conservation violations; `npm run smoke:e2e` checked for Chromium/Playwright and exited cleanly (`Skipped: Chromium binary not installed in this environment`).
 

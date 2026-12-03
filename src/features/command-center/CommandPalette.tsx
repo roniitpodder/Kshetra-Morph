@@ -12,6 +12,7 @@ export const CommandPalette: React.FC = () => {
   const setHowItWorksOpen = useKshetraStore((s) => s.setHowItWorksOpen);
   const startGuidedTour = useKshetraStore((s) => s.startGuidedTour);
   const startJudgeDemo = useKshetraStore((s) => s.startJudgeDemo);
+  const resetAllProjectData = useKshetraStore((s) => s.resetAllProjectData);
   const setSelectedZoneId = useKshetraStore((s) => s.setSelectedZoneId);
   const workspaces = useKshetraStore((s) => s.workspaces);
   const activeEventId = useKshetraStore((s) => s.activeEventId);
@@ -43,6 +44,8 @@ export const CommandPalette: React.FC = () => {
       { id: 'pwa-prev', label: 'Open Volunteer Mobile App (390px Preview)', run: () => setMobilePreviewOpen(true) },
       { id: 'inspector-services', label: 'Open Tech & Services (Real vs Simulated Matrix)', run: () => setInspectorOpen(true, 'services') },
       { id: 'inspector', label: 'Open Engineering & Security Inspector', run: () => setInspectorOpen(true, 'overview') },
+      { id: 'reset-all-data', label: 'Complete Reset: Clear Simulation, Database, Queue & Caches', run: () => void resetAllProjectData({ hardReload: false }) },
+      { id: 'reset-all-reload', label: 'Complete Reset & Hard Reload Page', run: () => void resetAllProjectData({ hardReload: true }) },
     ];
     for (const z of ws.zones) {
       base.push({
@@ -55,7 +58,7 @@ export const CommandPalette: React.FC = () => {
       });
     }
     return base;
-  }, [ws.zones, setHowItWorksOpen, startGuidedTour, startJudgeDemo, triggerCameraPreset, setActiveModule, setMobilePreviewOpen, setInspectorOpen, setSelectedZoneId]);
+  }, [ws.zones, setHowItWorksOpen, loadTestCase, startGuidedTour, startJudgeDemo, triggerCameraPreset, setActiveModule, setMobilePreviewOpen, setInspectorOpen, setSelectedZoneId, resetAllProjectData]);
 
   if (!open) return null;
 
