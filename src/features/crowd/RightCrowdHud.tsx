@@ -45,6 +45,7 @@ export const RightCrowdHud: React.FC = () => {
   const approveInterventionAction = useKshetraStore((s) => s.approveInterventionAction);
   const rejectInterventionAction = useKshetraStore((s) => s.rejectInterventionAction);
   const emergencyStopInterventionAction = useKshetraStore((s) => s.emergencyStopInterventionAction);
+  const triggerCrowdReliefOption = useKshetraStore((s) => s.triggerCrowdReliefOption);
 
   const [ledDraft, setLedDraft] = useState('');
 
@@ -114,7 +115,9 @@ export const RightCrowdHud: React.FC = () => {
 
   const stageEvacActive = Boolean(ws.zones.find((z) => z.id === 'main-stage')?.stageEvacuating);
   const activeIntervention = ws.interventions.find(
-    (i) => (i.status === 'approved' || i.status === 'modified') && i.zoneId === zone.id
+    (i) =>
+      (i.status === 'approved' || i.status === 'modified') &&
+      (i.zoneId === zone.id || (zone.id === 'central-plaza' && i.targetZoneId === 'emergency-corridor'))
   );
   const proposedForSelected = ws.interventions.filter(
     (i) =>
@@ -127,6 +130,23 @@ export const RightCrowdHud: React.FC = () => {
     (i) => i.status === 'proposed' && !(i.zoneId === 'main-stage' && stageEvacActive)
   );
   const pendingIntervention = proposedForSelected[0] ?? fallbackProposed;
+
+  const targetReliefZoneId = pendingIntervention?.zoneId ?? (zone.id === 'main-stage' || zone.id === 'central-plaza' ? zone.id : undefined);
+  const pendingInterventionsForCard = ws.interventions.filter(
+    (i) => i.status === 'proposed' && (i.zoneId === targetReliefZoneId || (!targetReliefZoneId && i.id === pendingIntervention?.id))
+  );
+  const pendingGateBOption = pendingInterventionsForCard.find(
+    (i) => i.targetZoneId !== 'emergency-corridor'
+  );
+  const pendingCorridorOption = pendingInterventionsForCard.find(
+    (i) => i.targetZoneId === 'emergency-corridor'
+  );
+  const emergencyCorridorActive = ws.interventions.some(
+    (i) =>
+      (i.status === 'approved' || i.status === 'modified') &&
+      i.targetZoneId === 'emergency-corridor' &&
+      i.actuationProgressPct < 100
+  );
 
   const zoneLed = getDisplayForZone(ws.ledDisplays, zone.id);
   const ledDotColor =
@@ -536,19 +556,52 @@ export const RightCrowdHud: React.FC = () => {
                   <span>{zone.stageEntryClosed ? 'Allow Stage Entry' : 'Stop Stage Entry'}</span>
                 </button>
 
+                {/* Option 1: Gate B Outflow */}
                 <button
                   type="button"
-                  onClick={() => toggleStageEvacuation()}
+                  onClick={() => {
+                    if (zone.stageEvacuating) {
+                      toggleStageEvacuation();
+                    } else {
+                      triggerCrowdReliefOption('main-stage', 'gate-b');
+                    }
+                  }}
                   className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${zone.stageEvacuating
                     ? 'bg-rose-500 hover:bg-rose-400 border-rose-400 text-white'
-                    : 'bg-cyan-400 hover:bg-cyan-300 border-cyan-300 text-slate-950'
+                    : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950'
                     }`}
                 >
                   <MoveRight className="w-4 h-4 shrink-0" />
                   <span>
                     {zone.stageEvacuating
                       ? 'Stop Moving Crowd Out (Gate B)'
-                      : 'Move Crowd Out -> Exit Gate B'}
+                      : 'Option 1: Move Crowd Out -> Exit Gate B'}
+                  </span>
+                </button>
+
+                {/* Option 2: Move Crowd to Emergency Corridor */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activeCorridor = ws.interventions.find(
+                      (i) => (i.status === 'approved' || i.status === 'modified') && i.targetZoneId === 'emergency-corridor' && i.zoneId === 'main-stage'
+                    );
+                    if (activeCorridor) {
+                      emergencyStopInterventionAction(activeCorridor.id);
+                    } else {
+                      triggerCrowdReliefOption('main-stage', 'emergency-corridor');
+                    }
+                  }}
+                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${emergencyCorridorActive
+                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950'
+                    : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
+                    }`}
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>
+                    {emergencyCorridorActive
+                      ? 'Stop Emergency Corridor Diversion'
+                      : 'Option 2: Move Crowd to Emergency Corridor'}
                   </span>
                 </button>
 
@@ -565,6 +618,62 @@ export const RightCrowdHud: React.FC = () => {
                     className="w-full px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-slate-200"
                   >
                     Simulate Full Stage (94%)
+                  </button>
+                )}
+              </div>
+            )}
+
+            {zone.id === 'central-plaza' && (
+              <div className="space-y-2">
+                {/* Option 1: Move Crowd Out -> Exit Gate B */}
+                <button
+                  type="button"
+                  onClick={() => triggerCrowdReliefOption('central-plaza', 'gate-b')}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950 transition-colors"
+                >
+                  <ArrowRightCircle className="w-4 h-4 shrink-0" />
+                  <span>Option 1: Move Crowd Out &rarr; Exit Gate B</span>
+                </button>
+
+                {/* Option 2: Move Crowd to Emergency Corridor */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activeCorridor = ws.interventions.find(
+                      (i) => (i.status === 'approved' || i.status === 'modified') && i.targetZoneId === 'emergency-corridor'
+                    );
+                    if (activeCorridor) {
+                      emergencyStopInterventionAction(activeCorridor.id);
+                    } else {
+                      triggerCrowdReliefOption('central-plaza', 'emergency-corridor');
+                    }
+                  }}
+                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${emergencyCorridorActive
+                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950'
+                    : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
+                    }`}
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>
+                    {emergencyCorridorActive
+                      ? 'Stop Emergency Corridor Diversion'
+                      : 'Option 2: Move Crowd to Emergency Corridor'}
+                  </span>
+                </button>
+
+                {zone.occupancyPercentage < 85 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateZoneOccupancyManual(
+                        'central-plaza',
+                        Math.round(zone.configuredCapacity * 0.92),
+                        'manual_update'
+                      )
+                    }
+                    className="w-full px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-slate-200"
+                  >
+                    Simulate Plaza Crowd Surge (92%)
                   </button>
                 )}
               </div>

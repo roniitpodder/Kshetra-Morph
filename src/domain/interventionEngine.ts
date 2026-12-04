@@ -43,7 +43,7 @@ export function generateInterventionRecommendation(params: {
   const alreadyOpen = params.existingInterventions.some(
     (i) =>
       i.zoneId === zone.id &&
-      (i.status === 'proposed' ||
+      ((i.status === 'proposed' && i.targetZoneId !== 'emergency-corridor') ||
         (i.status === 'approved' && i.actuationProgressPct < 100))
   );
   if (alreadyOpen) return null;
@@ -71,13 +71,13 @@ export function generateInterventionRecommendation(params: {
 
   if (gateB && !gateB.gateOpen) {
     type = 'open_alternate_gate';
-    recommendedAction = `Open Exit Gate B and guide visitors out from ${zone.name}.`;
+    recommendedAction = `Option 1: Open Exit Gate B and guide visitors out from ${zone.name}.`;
     ledMessage = `EXIT GATE B NOW OPEN · FOLLOW ARROWS`;
     paAnnouncementText = `Attention visitors: Exit Gate B is now open. Please follow the glowing floor arrows.`;
   } else if (zone.id === 'main-stage') {
     type = 'led_reroute';
     recommendedAction =
-      'Pause Main Stage entry and move crowd out: Main Stage -> Central Plaza -> Exit Gate B.';
+      'Option 1: Pause Main Stage entry and move crowd out toward Exit Gate B (Standard Outflow).';
     ledMessage =
       'MAIN STAGE AT CAPACITY — PLEASE FOLLOW GREEN ARROWS TO PLAZA & EXIT GATE B. THANK YOU FOR YOUR PATIENCE.';
     paAnnouncementText =
@@ -85,7 +85,7 @@ export function generateInterventionRecommendation(params: {
   } else if (zone.id === 'central-plaza') {
     type = 'led_reroute';
     recommendedAction =
-      'Move crowd from Central Plaza -> Exit Gate B / North Plaza (Standard Outflow).';
+      'Option 1: Move crowd from Central Plaza -> Exit Gate B / North Plaza (Standard Outflow).';
     ledMessage = 'CENTRAL PLAZA SURGE · FOLLOW GREEN ARROWS TO EXIT GATE B';
     paAnnouncementText = 'Attention visitors in Central Plaza: please follow the green arrows toward Exit Gate B.';
   } else if (zone.id === 'gate-b') {
@@ -125,7 +125,7 @@ export function generateInterventionRecommendation(params: {
       'Walkways to Exit Gate B are open.',
       'Emergency Lane remains clear for medical teams.',
     ],
-    targetZoneId: receiver?.id,
+    targetZoneId: receiver?.id ?? 'gate-b',
     targetZoneOccupancyPct: receiver?.occupancyPercentage,
     routeCapacityNote: 'Walkways clear and ready; Emergency Lane kept separate.',
     safetyChecks: [
@@ -152,8 +152,83 @@ export function generateInterventionRecommendations(params: {
   interventionPct: number;
   nowIso: string;
 }): Intervention[] {
-  const primary = generateInterventionRecommendation(params);
-  return primary ? [primary] : [];
+  const { zone, allZones, existingInterventions } = params;
+  const list: Intervention[] = [];
+
+  // If zone has an active intervention already in progress, don't generate new proposals
+  const activeForZone = existingInterventions.some(
+    (i) =>
+      i.zoneId === zone.id &&
+      (i.status === 'approved' || i.status === 'modified') &&
+      i.actuationProgressPct < 100
+  );
+  if (activeForZone) return [];
+
+  // Propose Option 1: Gate B relief
+  const hasGateBProposed = existingInterventions.some(
+    (i) => i.zoneId === zone.id && i.status === 'proposed' && i.targetZoneId !== 'emergency-corridor'
+  );
+  if (!hasGateBProposed) {
+    const primary = generateInterventionRecommendation(params);
+    if (primary) list.push(primary);
+  }
+
+  // For main-stage and central-plaza, ALSO propose Option 2: Move Crowd to Emergency Corridor
+  if (zone.id === 'main-stage' || zone.id === 'central-plaza') {
+    const forecastPct = zone.forecast5mPercentage ?? zone.occupancyPercentage;
+    const shouldRelieve =
+      zone.occupancyPercentage >= params.warningPct ||
+      forecastPct >= params.interventionPct ||
+      zone.occupancyPercentage >= 45;
+
+    const hasCorridorProposed = existingInterventions.some(
+      (i) => i.zoneId === zone.id && i.status === 'proposed' && i.targetZoneId === 'emergency-corridor'
+    );
+
+    if (shouldRelieve && !hasCorridorProposed) {
+      const emergCorridorZone = allZones.find((z) => z.id === 'emergency-corridor');
+      list.push({
+        id: `int-${zone.id}-corridor-${Date.now()}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+        eventId: params.eventId,
+        zoneId: zone.id,
+        zoneName: zone.name,
+        type: 'led_reroute',
+        triggeringEvidence: `${zone.name} reached ${Math.round(zone.occupancyPercentage)}% capacity.`,
+        currentOccupancyPct: zone.occupancyPercentage,
+        forecastOccupancyPct: forecastPct,
+        recommendedAction:
+          zone.id === 'main-stage'
+            ? 'Option 2: Move Crowd to Emergency Corridor (Supervised Route).'
+            : 'Option 2: Move Crowd to Emergency Corridor (Supervised Route).',
+        estimatedImpact: `Diverts crowd overflow into the supervised Emergency Corridor, reducing congestion in ${zone.name}.`,
+        confidence: zone.forecastConfidence === 'high' ? 0.88 : 0.82,
+        assumptions: [
+          'Volunteer marshals active at corridor junctions.',
+          'Emergency Corridor kept clear for priority response.',
+        ],
+        targetZoneId: 'emergency-corridor',
+        targetZoneOccupancyPct: emergCorridorZone?.occupancyPercentage ?? 0,
+        routeCapacityNote: 'Emergency Corridor open for supervised visitor diversion.',
+        safetyChecks: [
+          'Volunteer marshals supervising corridor entrance.',
+          'Corridor gates unlocked and clear of obstruction.',
+          'Requires coordinator approval before activating.',
+        ],
+        implementationDurationSec: ACTUATION_DURATION_SEC,
+        status: 'proposed',
+        actuationProgressPct: 0,
+        ledMessage: 'EMERGENCY CORRIDOR OPEN FOR OVERFLOW · FOLLOW AMBER ARROWS',
+        paAnnouncementText:
+          zone.id === 'main-stage'
+            ? 'Attention Main Stage visitors: please follow the amber arrows into the supervised Emergency Corridor for safe movement.'
+            : 'Attention Central Plaza visitors: please follow the amber arrows into the supervised Emergency Corridor.',
+        createdAtIso: params.nowIso,
+        updatedAtIso: params.nowIso,
+      });
+    }
+  }
+
+  return list;
 }
 
 

@@ -350,6 +350,10 @@ interface KshetraStoreState {
     interventionId: string,
     options?: { isSimulatedJudgeApproval?: boolean; modifiedAction?: string }
   ) => void;
+  triggerCrowdReliefOption: (
+    zoneId: 'main-stage' | 'central-plaza',
+    destination: 'gate-b' | 'emergency-corridor'
+  ) => void;
   rejectInterventionAction: (interventionId: string) => void;
   emergencyStopInterventionAction: (interventionId: string) => void;
 
@@ -3482,16 +3486,18 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const approved = res.updated;
 
       // Open Exit Gate B & Main Stage evacuation
+      const isCorridor = approved.targetZoneId === 'emergency-corridor';
       const nextZones = ws.zones.map((z) => {
         if (approved.zoneId === 'main-stage' && z.id === 'main-stage') {
           return {
             ...z,
             stageEntryClosed: true,
-            stageEvacuating: true,
+            stageEvacuating: !isCorridor,
             lastUpdatedIso: nowIso,
           };
         }
         if (
+          !isCorridor &&
           (approved.type === 'open_alternate_gate' || approved.zoneId === 'main-stage') &&
           z.id === 'gate-b'
         ) {
@@ -3502,19 +3508,20 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
 
       // Update virtual LED display (never overwrite active crimson incident alerts)
       const gateBOpenAfter = Boolean(nextZones.find((z) => z.id === 'gate-b')?.gateOpen);
-      const ledMsg =
-        approved.zoneId === 'main-stage'
+      const ledMsg = isCorridor
+        ? approved.ledMessage
+        : approved.zoneId === 'main-stage'
           ? buildStageEvacuationLedMessage({ exitGateBOpen: gateBOpenAfter })
           : approved.ledMessage;
       const nextLeds = ws.ledDisplays.map((led) =>
         (led.zoneId === approved.zoneId ||
           led.zoneId === 'central-plaza' ||
-          (approved.zoneId === 'main-stage' && led.zoneId === 'gate-b')) &&
+          (!isCorridor && approved.zoneId === 'main-stage' && led.zoneId === 'gate-b')) &&
           !led.isIncidentAlert
           ? {
             ...led,
             message: ledMsg,
-            tone: 'cyan' as const,
+            tone: isCorridor ? ('amber' as const) : ('cyan' as const),
             isIncidentAlert: false,
             isCustomNotice: false,
             updatedAtIso: nowIso,
@@ -3578,6 +3585,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       s.pushToast({ tone: 'warning', title: 'Action already running', detail: blockedReason });
     } else {
       const latestWs = s.getActiveWorkspace();
+      const approvedTarget = latestWs.interventions.find((i) => i.id === interventionId);
+      const isCorridor = approvedTarget?.targetZoneId === 'emergency-corridor';
       set({
         agents: syncAgentsWithZones(
           s.agents,
@@ -3591,10 +3600,98 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       });
       s.pushToast({
         tone: 'success',
-        title: 'Crowd Relief Started',
-        detail: 'Signs updated and people are now moving calmly out to Exit Gate B.',
+        title: isCorridor ? 'Emergency Corridor Diversion Active' : 'Crowd Relief Started',
+        detail: isCorridor
+          ? 'Amber floor chevrons and LED boards are routing overflow into the Emergency Corridor under volunteer supervision.'
+          : 'Signs updated and people are now moving calmly out to Exit Gate B.',
       });
     }
+  },
+
+  triggerCrowdReliefOption: (zoneId, destination) => {
+    const s = get();
+    const ws = s.getActiveWorkspace();
+    const isCorridor = destination === 'emergency-corridor';
+
+    // Check if an existing proposed intervention matches this destination
+    const matchingProposed = ws.interventions.find(
+      (i) =>
+        i.zoneId === zoneId &&
+        i.status === 'proposed' &&
+        (isCorridor ? i.targetZoneId === 'emergency-corridor' : i.targetZoneId !== 'emergency-corridor')
+    );
+    if (matchingProposed) {
+      s.approveInterventionAction(matchingProposed.id);
+      return;
+    }
+
+    // Check if relief is already approved/running
+    const activeExisting = ws.interventions.find(
+      (i) =>
+        i.zoneId === zoneId &&
+        (i.status === 'approved' || i.status === 'modified') &&
+        (isCorridor ? i.targetZoneId === 'emergency-corridor' : i.targetZoneId !== 'emergency-corridor') &&
+        i.actuationProgressPct < 100
+    );
+    if (activeExisting) {
+      s.pushToast({
+        tone: 'info',
+        title: 'Relief already in progress',
+        detail: `${activeExisting.recommendedAction} is currently active (${activeExisting.actuationProgressPct}%).`,
+      });
+      return;
+    }
+
+    // Generate new intervention on demand and approve
+    const targetZone = ws.zones.find((z) => z.id === zoneId);
+    if (!targetZone) return;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const newIntervention: Intervention = {
+      id: `int-${zoneId}-${isCorridor ? 'corridor' : 'gate-b'}-${nowMs}`,
+      eventId: ws.event.id,
+      zoneId,
+      zoneName: targetZone.name,
+      type: 'led_reroute',
+      triggeringEvidence: `Manual coordinator trigger for ${targetZone.name}.`,
+      currentOccupancyPct: targetZone.occupancyPercentage,
+      forecastOccupancyPct: targetZone.forecast5mPercentage ?? targetZone.occupancyPercentage,
+      recommendedAction: isCorridor
+        ? `Option 2: Move Crowd to Emergency Corridor (Supervised Route).`
+        : `Option 1: Pause ${targetZone.name} entry and move crowd out toward Exit Gate B (Standard Outflow).`,
+      estimatedImpact: isCorridor
+        ? `Diverts crowd overflow into the supervised Emergency Corridor, reducing congestion in ${targetZone.name}.`
+        : `Moves crowd out from ${targetZone.name} through Central Plaza to Exit Gate B.`,
+      confidence: 0.92,
+      assumptions: ['Route clear', 'Marshals in place'],
+      targetZoneId: isCorridor ? 'emergency-corridor' : 'gate-b',
+      routeCapacityNote: isCorridor
+        ? 'Emergency Corridor open for supervised visitor diversion.'
+        : 'Walkways clear and ready; Emergency Lane kept separate.',
+      safetyChecks: ['Field volunteers ready', 'Signage updated'],
+      implementationDurationSec: 60,
+      status: 'proposed',
+      actuationProgressPct: 0,
+      ledMessage: isCorridor
+        ? 'EMERGENCY CORRIDOR OPEN FOR OVERFLOW · FOLLOW AMBER ARROWS'
+        : zoneId === 'main-stage'
+          ? 'MAIN STAGE AT CAPACITY — PLEASE FOLLOW GREEN ARROWS TO PLAZA & EXIT GATE B. THANK YOU FOR YOUR PATIENCE.'
+          : 'CENTRAL PLAZA SURGE · FOLLOW GREEN ARROWS TO EXIT GATE B',
+      paAnnouncementText: isCorridor
+        ? `Attention ${targetZone.name} visitors: please follow the amber arrows into the supervised Emergency Corridor for safe movement.`
+        : `Attention ${targetZone.name} visitors: please follow the green arrows toward Exit Gate B.`,
+      createdAtIso: nowIso,
+      updatedAtIso: nowIso,
+    };
+
+    s.updateActiveWorkspace((w) => ({
+      ...w,
+      interventions: [newIntervention, ...w.interventions],
+    }));
+
+    // Immediately approve it
+    s.approveInterventionAction(newIntervention.id);
   },
 
   rejectInterventionAction: (interventionId) => {
