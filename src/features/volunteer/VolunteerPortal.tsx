@@ -19,6 +19,7 @@ import { evaluateSLAStatus } from '../../domain/incidentMachine';
 import type { IncidentStatus, SupportedLanguage } from '../../domain/types';
 import { useKshetraStore } from '../../store/useKshetraStore';
 import { useVoiceReportInput } from '../incidents/useVoiceReportInput';
+import { PeriodicCrowdCheckModal } from './PeriodicCrowdCheckModal';
 
 export const VolunteerPortalView: React.FC<{
   embeddedInModal?: boolean;
@@ -38,6 +39,15 @@ export const VolunteerPortalView: React.FC<{
   const [quickReport, setQuickReport] = useState('');
   const [resolutionDraft, setResolutionDraft] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showCrowdCheckModal, setShowCrowdCheckModal] = useState(false);
+  const [checkIntervalMs, setCheckIntervalMs] = useState<number>(120_000); // 2 minutes default
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setShowCrowdCheckModal(true);
+    }, checkIntervalMs);
+    return () => clearInterval(timer);
+  }, [checkIntervalMs]);
 
   const voice = useVoiceReportInput(lang);
 
@@ -81,7 +91,7 @@ export const VolunteerPortalView: React.FC<{
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#06090F] text-slate-100">
+    <div className="relative flex flex-col h-full bg-[#06090F] text-slate-100 overflow-hidden">
       {/* PWA Header */}
       <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -94,6 +104,14 @@ export const VolunteerPortalView: React.FC<{
           </div>
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowCrowdCheckModal(true)}
+            title="Prompt periodic crowd check-in popup now"
+            className="px-2 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-[10px] text-cyan-200 border border-cyan-500/40"
+          >
+            📢 Check Crowd
+          </button>
           <button
             type="button"
             onClick={() => setSimulateNetworkDrop(!simulateNetworkDrop)}
@@ -395,6 +413,13 @@ export const VolunteerPortalView: React.FC<{
           })}
         </div>
       </div>
+
+      <PeriodicCrowdCheckModal
+        isOpen={showCrowdCheckModal}
+        onClose={() => setShowCrowdCheckModal(false)}
+        checkIntervalMs={checkIntervalMs}
+        onToggleInterval={() => setCheckIntervalMs(checkIntervalMs === 120_000 ? 2_000 : 120_000)}
+      />
     </div>
   );
 };

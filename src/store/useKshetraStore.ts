@@ -9,6 +9,7 @@ import {
 import {
   approveIntervention,
   generateInterventionRecommendation,
+  generateInterventionRecommendations,
   stepActuationProgress,
   triggerEmergencyStop,
 } from '../domain/interventionEngine';
@@ -44,6 +45,7 @@ import type {
   Incident,
   IncidentStatus,
   IntegrationItem,
+  Intervention,
   LanguageCode,
   LEDDisplayState,
   OccupancyDataSource,
@@ -232,6 +234,8 @@ interface KshetraStoreState {
   activeTestCase: TestCaseId | null;
   commandPaletteOpen: boolean;
   notificationsOpen: boolean;
+  crowdCheckIntervalMs: number;
+  crowdCheckModalOpen: boolean;
 
   toasts: ToastMessage[];
   capturedExceptions: CapturedException[];
@@ -273,6 +277,8 @@ interface KshetraStoreState {
   loadTestCase: (testCase: TestCaseId | null) => Promise<void>;
   setCommandPaletteOpen: (open: boolean) => void;
   setNotificationsOpen: (open: boolean) => void;
+  setCrowdCheckIntervalMs: (ms: number) => void;
+  setCrowdCheckModalOpen: (open: boolean) => void;
   setInterfaceLanguage: (lang: Exclude<SupportedLanguage, 'auto'>) => void;
   setIncomingLanguageHint: (lang: SupportedLanguage) => void;
 
@@ -311,6 +317,7 @@ interface KshetraStoreState {
   toggleFoodStallsRelocated: () => void;
   toggleRouteStatus: (routeId: string, nextStatus: 'open' | 'restricted' | 'blocked') => void;
   updateZoneOccupancyManual: (zoneId: string, occupants: number, source: OccupancyDataSource) => void;
+  submitVolunteerCrowdCheck: (zoneId: string, occupancyPct: number, levelLabel: string) => void;
 
   // Incidents & Ingestion
   ingestFieldReport: (input: {
@@ -624,6 +631,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
   activeTestCase: null,
   commandPaletteOpen: false,
   notificationsOpen: false,
+  crowdCheckIntervalMs: 120_000,
+  crowdCheckModalOpen: false,
 
   toasts: [],
   capturedExceptions: [],
@@ -1096,6 +1105,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
   },
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setNotificationsOpen: (open) => set({ notificationsOpen: open }),
+  setCrowdCheckIntervalMs: (ms) => set({ crowdCheckIntervalMs: ms }),
+  setCrowdCheckModalOpen: (open) => set({ crowdCheckModalOpen: open }),
   setInterfaceLanguage: (lang) => set({ interfaceLanguage: lang }),
   setIncomingLanguageHint: (lang) => set({ incomingLanguageHint: lang }),
 
@@ -1362,7 +1373,7 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
     for (const z of stepResult.zones) {
       if (z.kind === 'corridor' || z.kind === 'medical' || z.kind === 'volunteer') continue;
       if (z.id === 'main-stage' && z.stageEvacuating) continue;
-      const rec = generateInterventionRecommendation({
+      const recs = generateInterventionRecommendations({
         eventId: ws.event.id,
         zone: z,
         allZones: stepResult.zones,
@@ -1371,7 +1382,7 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         interventionPct: ws.event.interventionThresholdPct,
         nowIso,
       });
-      if (rec) {
+      for (const rec of recs) {
         nextInterventions = [rec, ...nextInterventions];
       }
     }
@@ -2591,6 +2602,74 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
     s.pushToast({ tone: 'success', title: 'Occupancy reading recorded', detail: `Source: ${source}` });
   },
 
+  submitVolunteerCrowdCheck: (zoneId, occupancyPct, levelLabel) => {
+    const s = get();
+    const nowIso = new Date().toISOString();
+    s.updateActiveWorkspace((ws) => {
+      const targetZone = ws.zones.find((z) => z.id === zoneId) ?? ws.zones.find((z) => z.id === 'central-plaza') ?? ws.zones[0];
+      if (!targetZone) return ws;
+
+      const nextZones = ws.zones.map((z) => {
+        if (z.id !== targetZone.id) return z;
+        const currentOccupants = Math.round((occupancyPct / 100) * z.configuredCapacity);
+        const metrics = calculateZoneMetrics(currentOccupants, z.usableAreaSqm, z.configuredCapacity);
+        const updatedBase = {
+          ...z,
+          currentOccupants,
+          occupancyPercentage: metrics.occupancyPercentage,
+          densityPerSqm: metrics.densityPerSqm,
+          dataSource: 'volunteer_headcount' as const,
+          lastUpdatedIso: nowIso,
+          dataQuality: 'high' as const,
+        };
+        const fc = computeZoneForecast(
+          updatedBase,
+          0,
+          ws.event.warningThresholdPct,
+          ws.event.interventionThresholdPct,
+          Date.now()
+        );
+        return { ...updatedBase, ...fc };
+      });
+
+      const newNotification: OperationalNotification = {
+        id: nextUniqueId('notif'),
+        eventId: ws.event.id,
+        type: 'intervention_review',
+        priority: occupancyPct >= 75 ? 'critical' : 'info',
+        title: `Volunteer Crowd Check: ${targetZone.name} (${levelLabel} · ${occupancyPct}%)`,
+        message: `Field volunteer reported crowd level at ${targetZone.name} is ${levelLabel} (${occupancyPct}% capacity).`,
+        relatedEntityId: targetZone.id,
+        relatedModule: 'crowd',
+        timestampIso: nowIso,
+        read: false,
+        dedupeKey: `vol-check-${targetZone.id}-${Math.floor(Date.now() / 30_000)}`,
+      };
+
+      const audit = createAuditRecord({
+        id: nextUniqueId('audit'),
+        existingChain: ws.auditEvents,
+        eventId: ws.event.id,
+        timestampIso: nowIso,
+        actorId: s.session.uid,
+        actorRole: s.session.role,
+        action: 'ZONE_OCCUPANCY_UPDATED',
+        entityType: 'zone',
+        entityId: targetZone.id,
+        previousState: `${Math.round(targetZone.occupancyPercentage)}%`,
+        newState: `${occupancyPct}% (${levelLabel})`,
+      });
+
+      return {
+        ...ws,
+        zones: nextZones,
+        notifications: [newNotification, ...ws.notifications].slice(0, 50),
+        auditEvents: [...ws.auditEvents, audit],
+      };
+    }, true);
+    s.pushToast({ tone: 'success', title: 'Crowd Check Submitted', detail: `Zone updated to ${occupancyPct}% (${levelLabel})` });
+  },
+
   ingestFieldReport: async (input) => {
     const s = get();
     const ws = s.getActiveWorkspace();
@@ -3401,7 +3480,8 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       }
 
       const approved = res.updated;
-      // Open Exit Gate B and activate physical Stage evacuation when Main Stage relief is approved
+
+      // Open Exit Gate B & Main Stage evacuation
       const nextZones = ws.zones.map((z) => {
         if (approved.zoneId === 'main-stage' && z.id === 'main-stage') {
           return {
@@ -3411,7 +3491,10 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
             lastUpdatedIso: nowIso,
           };
         }
-        if ((approved.type === 'open_alternate_gate' || approved.zoneId === 'main-stage') && z.id === 'gate-b') {
+        if (
+          (approved.type === 'open_alternate_gate' || approved.zoneId === 'main-stage') &&
+          z.id === 'gate-b'
+        ) {
           return { ...z, gateOpen: true, lastUpdatedIso: nowIso };
         }
         return z;
@@ -3468,7 +3551,16 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       return {
         ...ws,
         zones: nextZones,
-        interventions: ws.interventions.map((i) => (i.id === interventionId ? approved : i)),
+        interventions: ws.interventions
+          .map((i) => (i.id === interventionId ? approved : i))
+          .filter(
+            (i) =>
+              !(
+                i.id !== interventionId &&
+                i.zoneId === approved.zoneId &&
+                i.status === 'proposed'
+              )
+          ),
         ledDisplays: nextLeds,
         paAnnouncements: [newPa, ...ws.paAnnouncements].slice(0, 20),
         auditEvents: [...ws.auditEvents, audit],

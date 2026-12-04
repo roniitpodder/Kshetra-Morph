@@ -25,6 +25,7 @@ import { CreateEventModal } from './features/settings/CreateEventModal';
 import { OnboardingWizardModal } from './features/settings/OnboardingWizardModal';
 import { VendorDeliveriesDrawer } from './features/vendor/VendorDeliveriesDrawer';
 import { MobilePwaPreviewModal, VolunteerPortalView } from './features/volunteer/VolunteerPortal';
+import { PeriodicCrowdCheckModal } from './features/volunteer/PeriodicCrowdCheckModal';
 import {
   NotFoundPage,
   PrivacyPolicyPage,
@@ -85,6 +86,16 @@ const CommandCenterShell: React.FC = () => {
   const setCommandPaletteOpen = useKshetraStore((s) => s.setCommandPaletteOpen);
   const commandPaletteOpen = useKshetraStore((s) => s.commandPaletteOpen);
   const [createEventOpen, setCreateEventOpen] = useState(false);
+  const [showCrowdCheckModal, setShowCrowdCheckModal] = useState(false);
+  const [checkIntervalMs, setCheckIntervalMs] = useState<number>(120_000); // 2 minutes default
+
+  // Periodic crowd check popup automatically on main screen
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setShowCrowdCheckModal(true);
+    }, checkIntervalMs);
+    return () => clearInterval(timer);
+  }, [checkIntervalMs]);
 
   // Simulation 1Hz loop + 90s Judge Demo timeline tick
   useEffect(() => {
@@ -187,6 +198,12 @@ const CommandCenterShell: React.FC = () => {
       <GuidedTourOverlay />
       <CommandPalette />
       <CreateEventModal open={createEventOpen} onClose={() => setCreateEventOpen(false)} />
+      <PeriodicCrowdCheckModal
+        isOpen={showCrowdCheckModal}
+        onClose={() => setShowCrowdCheckModal(false)}
+        checkIntervalMs={checkIntervalMs}
+        onToggleInterval={() => setCheckIntervalMs(checkIntervalMs === 120_000 ? 2_000 : 120_000)}
+      />
     </div>
   );
 };

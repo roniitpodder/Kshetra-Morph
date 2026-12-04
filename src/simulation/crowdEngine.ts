@@ -268,9 +268,23 @@ export function stepCrowdSimulation(
 
   const reroutedFromZones = new Set(
     config.activeInterventions
-      .filter((i) => i.status === 'approved' || i.status === 'modified')
+      .filter(
+        (i) =>
+          (i.status === 'approved' || i.status === 'modified') &&
+          i.targetZoneId !== 'emergency-corridor'
+      )
       .map((i) => i.zoneId)
   );
+  const emergencyCorridorDiversionFrom = new Set(
+    config.activeInterventions
+      .filter(
+        (i) =>
+          (i.status === 'approved' || i.status === 'modified') &&
+          i.targetZoneId === 'emergency-corridor'
+      )
+      .map((i) => i.zoneId)
+  );
+  const emergencyCorridorDiversionActive = emergencyCorridorDiversionFrom.size > 0;
   const arrivalRegulatedZones = new Set(
     config.activeInterventions
       .filter((i) => (i.status === 'approved' || i.status === 'modified') && i.type === 'regulate_arrivals')
@@ -282,6 +296,7 @@ export function stepCrowdSimulation(
   const stageEntryClosed = Boolean(
     mainStage?.stageEntryClosed ||
       stageEvacuating ||
+      emergencyCorridorDiversionFrom.has('main-stage') ||
       (mainStage ? isZoneBlockedForCrowd(mainStage) : false)
   );
   const plazaZone = zoneById.get('central-plaza');
@@ -476,7 +491,12 @@ export function stepCrowdSimulation(
   const planned: PlannedRouteTransfer[] = [];
 
   for (const route of routes) {
-    if (!isRouteEligibleForAgent(route, 'attendee')) {
+    const isEmergencyDiversionRoute =
+      (emergencyCorridorDiversionFrom.has('main-stage') && route.id === 'route-emerg-corridor-stage') ||
+      (emergencyCorridorDiversionFrom.has('central-plaza') && route.id === 'route-emerg-corridor-plaza') ||
+      (route.id === 'route-emerg-corridor-plaza' && (zoneById.get('emergency-corridor')?.currentOccupants ?? 0) > 0);
+
+    if (!isRouteEligibleForAgent(route, 'attendee') && !isEmergencyDiversionRoute) {
       route.currentUtilizationPct = 0;
       route.requestedFlowPerMin = 0;
       route.transferredFlowPerMin = 0;
@@ -502,10 +522,9 @@ export function stepCrowdSimulation(
     if (
       fromZone.kind === 'medical' ||
       fromZone.kind === 'volunteer' ||
-      fromZone.kind === 'corridor' ||
       toZone.kind === 'medical' ||
       toZone.kind === 'volunteer' ||
-      toZone.kind === 'corridor'
+      ((fromZone.kind === 'corridor' || toZone.kind === 'corridor') && !isEmergencyDiversionRoute)
     ) {
       route.currentUtilizationPct = 0;
       route.requestedFlowPerMin = 0;
@@ -568,6 +587,19 @@ export function stepCrowdSimulation(
           const desiredOutflow = (stallRatio - targetStallRatio) * toZone.configuredCapacity * 1.1;
           desiredFlowPerMin = -Math.min(toZone.currentOccupants * 0.9, desiredOutflow);
         }
+      }
+    } else if (route.id === 'route-emerg-corridor-stage') {
+      // toZone is main-stage, fromZone is emergency-corridor
+      if (emergencyCorridorDiversionFrom.has('main-stage') && toZone.currentOccupants > 0 && !fromBlocked) {
+        desiredFlowPerMin = -Math.min(toZone.currentOccupants * 0.9, route.capacityPerMin);
+      }
+    } else if (route.id === 'route-emerg-corridor-plaza') {
+      // toZone is central-plaza, fromZone is emergency-corridor
+      if (emergencyCorridorDiversionFrom.has('central-plaza') && toZone.currentOccupants > 0 && !fromBlocked) {
+        desiredFlowPerMin = -Math.min(toZone.currentOccupants * 0.9, route.capacityPerMin);
+      } else if (!emergencyCorridorDiversionActive && fromZone.currentOccupants > 0 && !toBlocked) {
+        // When Emergency Corridor diversion ends, gently clear overflow back into Central Plaza
+        desiredFlowPerMin = Math.min(fromZone.currentOccupants * 0.9, route.capacityPerMin);
       }
     }
 
@@ -915,14 +947,37 @@ export function syncAgentsWithZones(
   const gateA = zoneMap.get('gate-a');
   const gateAClosed = Boolean(gateA && isZoneBlockedForCrowd(gateA));
   const mainStage = zoneMap.get('main-stage');
+  const emergencyCorridorDiversionActive = activeInterventions.some(
+    (i) => (i.status === 'approved' || i.status === 'modified') && i.targetZoneId === 'emergency-corridor'
+  );
+  const emergencyCorridorOccupants = zoneMap.get('emergency-corridor')?.currentOccupants ?? 0;
+  const includeEmergencyCorridorForVisitors =
+    emergencyCorridorDiversionActive || emergencyCorridorOccupants > 0;
+
+  const visitorZoneSet = new Set(ATTENDEE_VISITOR_ZONES);
+  if (includeEmergencyCorridorForVisitors) {
+    visitorZoneSet.add('emergency-corridor');
+  }
+
   const stageEvacuating = Boolean(
     mainStage?.stageEvacuating ||
       activeInterventions.some(
-        (i) => i.zoneId === 'main-stage' && (i.status === 'approved' || i.status === 'modified')
+        (i) =>
+          i.zoneId === 'main-stage' &&
+          (i.status === 'approved' || i.status === 'modified') &&
+          i.targetZoneId !== 'emergency-corridor'
       )
   );
   const stageEntryClosed = Boolean(
-    mainStage?.stageEntryClosed || stageEvacuating || (mainStage && isZoneBlockedForCrowd(mainStage))
+    mainStage?.stageEntryClosed ||
+      stageEvacuating ||
+      activeInterventions.some(
+        (i) =>
+          i.zoneId === 'main-stage' &&
+          (i.status === 'approved' || i.status === 'modified') &&
+          i.targetZoneId === 'emergency-corridor'
+      ) ||
+      (mainStage ? isZoneBlockedForCrowd(mainStage) : false)
   );
 
   const gateB = zoneMap.get('gate-b');
@@ -937,7 +992,7 @@ export function syncAgentsWithZones(
   );
 
   const activeVisitorZones = zones.filter(
-    (z) => ATTENDEE_VISITOR_ZONES.has(z.id) && !blockedGateIds.has(z.id)
+    (z) => visitorZoneSet.has(z.id) && !blockedGateIds.has(z.id)
   );
 
   const { desiredTotal, desiredByZone } = allocateDesiredParticlesByZone(
@@ -950,9 +1005,12 @@ export function syncAgentsWithZones(
   }
 
   const eligibleWalkRoutes = routes.filter((r) => {
-    if (!isRouteEligibleForAgent(r, 'attendee')) return false;
+    const isEmergencyVisitorWalk =
+      includeEmergencyCorridorForVisitors &&
+      (r.id === 'route-emerg-corridor-stage' || r.id === 'route-emerg-corridor-plaza');
+    if (!isRouteEligibleForAgent(r, 'attendee') && !isEmergencyVisitorWalk) return false;
     if (blockedGateIds.has(r.fromZoneId) || blockedGateIds.has(r.toZoneId)) return false;
-    if (!ATTENDEE_VISITOR_ZONES.has(r.fromZoneId) || !ATTENDEE_VISITOR_ZONES.has(r.toZoneId)) return false;
+    if (!visitorZoneSet.has(r.fromZoneId) || !visitorZoneSet.has(r.toZoneId)) return false;
     return zoneMap.has(r.fromZoneId) && zoneMap.has(r.toZoneId);
   });
 
@@ -996,8 +1054,8 @@ export function syncAgentsWithZones(
   for (let i = 0; i < prevAgents.length; i++) {
     const existing = prevAgents[i];
     if (
-      !ATTENDEE_VISITOR_ZONES.has(existing.zoneId) ||
-      !ATTENDEE_VISITOR_ZONES.has(existing.targetZoneId)
+      !visitorZoneSet.has(existing.zoneId) ||
+      !visitorZoneSet.has(existing.targetZoneId)
     ) {
       continue;
     }
@@ -1152,9 +1210,10 @@ export function syncAgentsWithZones(
             agent.targetZoneId = ev.destinationZoneId;
             agent.progress = 0.02;
             agent.evacuating =
-              stageEvacuating &&
-              ((ev.sourceZoneId === 'main-stage' && ev.destinationZoneId === 'central-plaza') ||
-                (ev.sourceZoneId === 'central-plaza' && ev.destinationZoneId === 'gate-b'));
+              (stageEvacuating &&
+                ((ev.sourceZoneId === 'main-stage' && ev.destinationZoneId === 'central-plaza') ||
+                  (ev.sourceZoneId === 'central-plaza' && ev.destinationZoneId === 'gate-b'))) ||
+              (emergencyCorridorDiversionActive && ev.destinationZoneId === 'emergency-corridor');
             dispatched += 1;
           }
         }

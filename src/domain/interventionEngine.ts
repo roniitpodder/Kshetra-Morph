@@ -82,6 +82,12 @@ export function generateInterventionRecommendation(params: {
       'MAIN STAGE AT CAPACITY — PLEASE FOLLOW GREEN ARROWS TO PLAZA & EXIT GATE B. THANK YOU FOR YOUR PATIENCE.';
     paAnnouncementText =
       'Attention Main Stage visitors: please follow the green arrows through Central Plaza to Exit Gate B. Thank you for your patience.';
+  } else if (zone.id === 'central-plaza') {
+    type = 'led_reroute';
+    recommendedAction =
+      'Move crowd from Central Plaza -> Exit Gate B / North Plaza (Standard Outflow).';
+    ledMessage = 'CENTRAL PLAZA SURGE · FOLLOW GREEN ARROWS TO EXIT GATE B';
+    paAnnouncementText = 'Attention visitors in Central Plaza: please follow the green arrows toward Exit Gate B.';
   } else if (zone.id === 'gate-b') {
     type = 'regulate_arrivals';
     recommendedAction =
@@ -109,6 +115,8 @@ export function generateInterventionRecommendation(params: {
     estimatedImpact:
       zone.id === 'main-stage'
         ? `Moves crowd out from Main Stage through Central Plaza to Exit Gate B, bringing occupancy down toward 40%.`
+        : zone.id === 'central-plaza'
+        ? `Relieves central plaza congestion via standard outflow toward Exit Gate B.`
         : receiver
         ? `Guides visitors smoothly toward ${receiver.name} (currently ${Math.round(receiver.occupancyPercentage)}% full).`
         : 'Eases crowding in this area over the next minute.',
@@ -134,6 +142,21 @@ export function generateInterventionRecommendation(params: {
     updatedAtIso: params.nowIso,
   };
 }
+
+export function generateInterventionRecommendations(params: {
+  eventId: string;
+  zone: VenueZone;
+  allZones: VenueZone[];
+  existingInterventions: Intervention[];
+  warningPct: number;
+  interventionPct: number;
+  nowIso: string;
+}): Intervention[] {
+  const primary = generateInterventionRecommendation(params);
+  return primary ? [primary] : [];
+}
+
+
 
 export function approveIntervention(
   intervention: Intervention,

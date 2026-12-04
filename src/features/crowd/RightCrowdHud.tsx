@@ -113,17 +113,20 @@ export const RightCrowdHud: React.FC = () => {
                 : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50';
 
   const stageEvacActive = Boolean(ws.zones.find((z) => z.id === 'main-stage')?.stageEvacuating);
-  const pendingIntervention =
-    (zone.id === 'main-stage' && stageEvacActive
-      ? undefined
-      : ws.interventions.find((i) => i.status === 'proposed' && i.zoneId === zone.id)) ??
-    ws.interventions.find(
-      (i) => i.status === 'proposed' && !(i.zoneId === 'main-stage' && stageEvacActive)
-    );
-
   const activeIntervention = ws.interventions.find(
     (i) => (i.status === 'approved' || i.status === 'modified') && i.zoneId === zone.id
   );
+  const proposedForSelected = ws.interventions.filter(
+    (i) =>
+      i.status === 'proposed' &&
+      i.zoneId === zone.id &&
+      !(i.zoneId === 'main-stage' && stageEvacActive) &&
+      !activeIntervention
+  );
+  const fallbackProposed = ws.interventions.find(
+    (i) => i.status === 'proposed' && !(i.zoneId === 'main-stage' && stageEvacActive)
+  );
+  const pendingIntervention = proposedForSelected[0] ?? fallbackProposed;
 
   const zoneLed = getDisplayForZone(ws.ledDisplays, zone.id);
   const ledDotColor =
@@ -544,8 +547,8 @@ export const RightCrowdHud: React.FC = () => {
                   <MoveRight className="w-4 h-4 shrink-0" />
                   <span>
                     {zone.stageEvacuating
-                      ? 'Stop Moving Crowd Out'
-                      : 'Move Crowd Out: Stage -> Plaza -> Exit B'}
+                      ? 'Stop Moving Crowd Out (Gate B)'
+                      : 'Move Crowd Out -> Exit Gate B'}
                   </span>
                 </button>
 
@@ -655,51 +658,133 @@ export const RightCrowdHud: React.FC = () => {
           </div>
         )}
 
-        {/* Suggested Crowd Relief Card when crowded */}
+        {/* Suggested Crowd Relief Card when crowded — shows BOTH Exit Gate B and Emergency Corridor options */}
         {pendingIntervention && (
           <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-2">
-            <div className="text-xs font-semibold text-amber-200">
-              {pendingIntervention.zoneName} is getting full
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-amber-200">
+                {pendingIntervention.zoneName} is getting full
+              </div>
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-semibold text-amber-200">
+                Approve Crowd Relief
+              </span>
             </div>
-            <p className="text-[11px] text-slate-200 leading-snug">
-              {pendingIntervention.recommendedAction}
-            </p>
-            <div className="flex items-center gap-2 pt-0.5">
-              <button
-                type="button"
-                onClick={() => approveInterventionAction(pendingIntervention.id)}
-                title="Human coordinator approval updates simulated LED signs, PA caption, and crowd routing."
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold"
-              >
-                <ArrowRightCircle className="w-3.5 h-3.5" />
-                <span>Approve Relief (Sim PA/LED)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => rejectInterventionAction(pendingIntervention.id)}
-                className="px-2.5 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-white/15 text-xs text-slate-300"
-              >
-                Dismiss
-              </button>
-            </div>
+
+            {pendingIntervention.zoneId === 'main-stage' || pendingIntervention.zoneId === 'central-plaza' ? (
+              <div className="space-y-2">
+                <p className="text-[11px] text-slate-200 leading-snug">
+                  Choose how to relieve {pendingIntervention.zoneName} (both options available):
+                </p>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      pendingGateBOption
+                        ? approveInterventionAction(pendingGateBOption.id)
+                        : triggerCrowdReliefOption(
+                            pendingIntervention.zoneId as 'main-stage' | 'central-plaza',
+                            'gate-b'
+                          )
+                    }
+                    title="Approve standard crowd relief routing visitors out through Exit Gate B."
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold"
+                  >
+                    <ArrowRightCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Option 1: Exit through Gate B (Sim PA/LED)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      pendingCorridorOption
+                        ? approveInterventionAction(pendingCorridorOption.id)
+                        : triggerCrowdReliefOption(
+                            pendingIntervention.zoneId as 'main-stage' | 'central-plaza',
+                            'emergency-corridor'
+                          )
+                    }
+                    title="Divert crowd overflow into the Emergency Corridor under volunteer supervision."
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    <span>Option 2: Move Crowd to Emergency Corridor</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    for (const item of pendingInterventionsForCard) {
+                      rejectInterventionAction(item.id);
+                    }
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-white/15 text-[11px] text-slate-300"
+                >
+                  Dismiss Relief Prompt
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] text-slate-200 leading-snug">
+                  {pendingIntervention.recommendedAction}
+                </p>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => approveInterventionAction(pendingIntervention.id)}
+                    title="Human coordinator approval updates simulated LED signs, PA caption, and crowd routing."
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold"
+                  >
+                    <ArrowRightCircle className="w-3.5 h-3.5" />
+                    <span>Approve Relief (Sim PA/LED)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rejectInterventionAction(pendingIntervention.id)}
+                    className="px-2.5 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-white/15 text-xs text-slate-300"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
         {activeIntervention && (
-          <div className="p-3 rounded-xl bg-cyan-500/15 border border-cyan-400/40 space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-cyan-200">
-              <span>Moving Crowd Out Now</span>
+          <div
+            className={`p-3 rounded-xl border space-y-2 ${
+              activeIntervention.targetZoneId === 'emergency-corridor'
+                ? 'bg-amber-500/15 border-amber-400/45'
+                : 'bg-cyan-500/15 border-cyan-400/40'
+            }`}
+          >
+            <div
+              className={`flex items-center justify-between text-xs font-semibold ${
+                activeIntervention.targetZoneId === 'emergency-corridor'
+                  ? 'text-amber-200'
+                  : 'text-cyan-200'
+              }`}
+            >
+              <span>
+                {activeIntervention.targetZoneId === 'emergency-corridor'
+                  ? 'Moving Crowd to Emergency Corridor'
+                  : 'Moving Crowd Out (Exit Gate B)'}
+              </span>
               <span>{activeIntervention.actuationProgressPct}%</span>
             </div>
             <p className="text-[11px] text-slate-200">
-              Floor arrows and simulated 3D LED/PA cues are guiding people out through Exit Gate B.
+              {activeIntervention.targetZoneId === 'emergency-corridor'
+                ? 'Floor arrows and simulated 3D LED/PA cues are routing overflow into the Emergency Corridor under volunteer supervision.'
+                : 'Floor arrows and simulated 3D LED/PA cues are guiding people out through Exit Gate B.'}
             </p>
             <button
               type="button"
               onClick={() => emergencyStopInterventionAction(activeIntervention.id)}
               className="w-full px-3 py-1.5 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-semibold"
             >
-              Stop Crowd Redirect
+              {activeIntervention.targetZoneId === 'emergency-corridor'
+                ? 'Stop Emergency Corridor Redirect'
+                : 'Stop Crowd Redirect'}
             </button>
           </div>
         )}

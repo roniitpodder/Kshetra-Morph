@@ -1021,7 +1021,14 @@ export const VenueTwinCanvas: React.FC = () => {
       const activeApprovedInterventions = ws.interventions.filter(
         (i) => i.status === 'approved' || i.status === 'modified'
       );
-      const activeRerouteZones = new Set(activeApprovedInterventions.map((i) => i.zoneId));
+      const emergencyCorridorDiversionActive = activeApprovedInterventions.some(
+        (i) => i.targetZoneId === 'emergency-corridor'
+      );
+      const activeRerouteZones = new Set(
+        activeApprovedInterventions
+          .filter((i) => i.targetZoneId !== 'emergency-corridor')
+          .map((i) => i.zoneId)
+      );
       const mainStageNow = zoneByIdNow.get('main-stage');
       const stageEvacActive = Boolean(mainStageNow?.stageEvacuating || activeRerouteZones.has('main-stage'));
 
@@ -1045,10 +1052,16 @@ export const VenueTwinCanvas: React.FC = () => {
         );
         const isEvacPath =
           stageEvacActive && (r.id === 'route-plaza-stage' || r.id === 'route-gateb-plaza');
+        const isEmergencyOverflowPath =
+          emergencyCorridorDiversionActive &&
+          (r.id === 'route-emerg-corridor-stage' || r.id === 'route-emerg-corridor-plaza');
 
         if (r.status === 'blocked' || touchesBlockedGate) {
           rl.mat.color.set('#EF4444');
           rl.mat.opacity = 0.92;
+        } else if (isEmergencyOverflowPath) {
+          rl.mat.color.set('#F59E0B');
+          rl.mat.opacity = 0.98;
         } else if (isEvacPath) {
           rl.mat.color.set('#06B6D4');
           rl.mat.opacity = 0.95;
@@ -1064,15 +1077,21 @@ export const VenueTwinCanvas: React.FC = () => {
         }
       }
 
-      // Glowing directional floor arrows light up on evacuation / reroute / exit metering
+      // Glowing directional floor arrows light up on evacuation / reroute / exit metering / emergency corridor overflow
       const releaseScale = Math.max(0.28, (gateBNow?.upstreamReleaseRatePct ?? 100) / 100);
       const exitMeteringActive = Boolean(
         gateBNow && (gateBNow.regulationStatus === 'metering' || gateBNow.regulationStatus === 'suspended')
       );
-      const hasApprovedReroute = stageEvacActive || activeApprovedInterventions.length > 0 || exitMeteringActive;
+      const hasApprovedReroute =
+        stageEvacActive ||
+        emergencyCorridorDiversionActive ||
+        activeApprovedInterventions.length > 0 ||
+        exitMeteringActive;
       chevronMesh.visible = hasApprovedReroute;
       if (hasApprovedReroute) {
-        chevronMat.color.set(releaseScale < 0.65 ? '#F59E0B' : '#10B981');
+        chevronMat.color.set(
+          emergencyCorridorDiversionActive ? '#F59E0B' : releaseScale < 0.65 ? '#F59E0B' : '#10B981'
+        );
         chevronPhase = (chevronPhase + dt * 0.55 * releaseScale) % 1;
         const tBase = chevronPhase;
         const evacPath: { x: number; z: number }[] = [
@@ -1082,12 +1101,31 @@ export const VenueTwinCanvas: React.FC = () => {
           { x: 14, z: 16 },
           { x: 26, z: 22 },
         ];
+        const emergencyStagePath: { x: number; z: number }[] = [
+          { x: 0, z: -20 },
+          { x: -11, z: -17 },
+          { x: -16, z: -8 },
+        ];
+        const emergencyPlazaPath: { x: number; z: number }[] = [
+          { x: 0, z: 6 },
+          { x: -10, z: 0 },
+          { x: -16, z: -8 },
+        ];
         const plazaExitPath: { x: number; z: number }[] = [
           { x: 0, z: 6 },
           { x: 14, z: 16 },
           { x: 26, z: 22 },
         ];
-        const pts = stageEvacActive ? evacPath : plazaExitPath;
+        const emergencyDivertFromStage = activeApprovedInterventions.some(
+          (i) => i.zoneId === 'main-stage' && i.targetZoneId === 'emergency-corridor'
+        );
+        const pts = emergencyCorridorDiversionActive
+          ? emergencyDivertFromStage
+            ? emergencyStagePath
+            : emergencyPlazaPath
+          : stageEvacActive
+            ? evacPath
+            : plazaExitPath;
 
         for (let i = 0; i < chevronCount; i++) {
           const t = (tBase + i / chevronCount) % 1;
