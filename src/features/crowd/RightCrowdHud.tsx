@@ -148,6 +148,35 @@ export const RightCrowdHud: React.FC = () => {
       i.actuationProgressPct < 100
   );
 
+  const handleApproveGateB = () => {
+    if (pendingGateBOption) {
+      approveInterventionAction(pendingGateBOption.id);
+    } else if (pendingIntervention?.zoneId === 'main-stage' || pendingIntervention?.zoneId === 'central-plaza') {
+      triggerCrowdReliefOption(pendingIntervention.zoneId, 'gate-b');
+    } else if (zone.id === 'main-stage' || zone.id === 'central-plaza') {
+      triggerCrowdReliefOption(zone.id, 'gate-b');
+    }
+  };
+
+  const handleApproveCorridor = () => {
+    if (pendingCorridorOption) {
+      approveInterventionAction(pendingCorridorOption.id);
+    } else if (pendingIntervention?.zoneId === 'main-stage' || pendingIntervention?.zoneId === 'central-plaza') {
+      triggerCrowdReliefOption(pendingIntervention.zoneId, 'emergency-corridor');
+    } else if (zone.id === 'main-stage' || zone.id === 'central-plaza') {
+      triggerCrowdReliefOption(zone.id, 'emergency-corridor');
+    }
+  };
+
+  const handleDismissPrompt = () => {
+    for (const item of pendingInterventionsForCard) {
+      rejectInterventionAction(item.id);
+    }
+    if (pendingInterventionsForCard.length === 0 && pendingIntervention) {
+      rejectInterventionAction(pendingIntervention.id);
+    }
+  };
+
   const zoneLed = getDisplayForZone(ws.ledDisplays, zone.id);
   const ledDotColor =
     zoneLed?.tone === 'crimson'
@@ -787,14 +816,7 @@ export const RightCrowdHud: React.FC = () => {
                 <div className="space-y-1.5">
                   <button
                     type="button"
-                    onClick={() =>
-                      pendingGateBOption
-                        ? approveInterventionAction(pendingGateBOption.id)
-                        : triggerCrowdReliefOption(
-                            pendingIntervention.zoneId as 'main-stage' | 'central-plaza',
-                            'gate-b'
-                          )
-                    }
+                    onClick={handleApproveGateB}
                     title="Approve standard crowd relief routing visitors out through Exit Gate B."
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold"
                   >
@@ -804,14 +826,7 @@ export const RightCrowdHud: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      pendingCorridorOption
-                        ? approveInterventionAction(pendingCorridorOption.id)
-                        : triggerCrowdReliefOption(
-                            pendingIntervention.zoneId as 'main-stage' | 'central-plaza',
-                            'emergency-corridor'
-                          )
-                    }
+                    onClick={handleApproveCorridor}
                     title="Divert crowd overflow into the Emergency Corridor under volunteer supervision."
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold"
                   >
@@ -821,11 +836,7 @@ export const RightCrowdHud: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    for (const item of pendingInterventionsForCard) {
-                      rejectInterventionAction(item.id);
-                    }
-                  }}
+                  onClick={handleDismissPrompt}
                   className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-white/15 text-[11px] text-slate-300"
                 >
                   Dismiss Relief Prompt
