@@ -1119,28 +1119,63 @@ export const VenueTwinCanvas: React.FC = () => {
         const emergencyDivertFromStage = activeApprovedInterventions.some(
           (i) => i.zoneId === 'main-stage' && i.targetZoneId === 'emergency-corridor'
         );
-        const pts = emergencyCorridorDiversionActive
-          ? emergencyDivertFromStage
-            ? emergencyStagePath
-            : emergencyPlazaPath
-          : stageEvacActive
-            ? evacPath
-            : plazaExitPath;
+        const isDualActive =
+          emergencyCorridorDiversionActive &&
+          (stageEvacActive || activeRerouteZones.has('central-plaza'));
+        const emergencyPts = emergencyDivertFromStage ? emergencyStagePath : emergencyPlazaPath;
+        const gateBPts = stageEvacActive ? evacPath : plazaExitPath;
 
-        for (let i = 0; i < chevronCount; i++) {
-          const t = (tBase + i / chevronCount) % 1;
-          const segFloat = t * (pts.length - 1);
-          const idx = Math.min(pts.length - 2, Math.floor(segFloat));
-          const localT = segFloat - idx;
-          const p0 = pts[idx];
-          const p1 = pts[idx + 1];
-          const x = THREE.MathUtils.lerp(p0.x, p1.x, localT);
-          const z = THREE.MathUtils.lerp(p0.z, p1.z, localT);
-          _dummy.position.set(x, 0.72, z);
-          _dummy.lookAt(p1.x, 0.72, p1.z);
-          _dummy.scale.setScalar(1);
-          _dummy.updateMatrix();
-          chevronMesh.setMatrixAt(i, _dummy.matrix);
+        if (isDualActive) {
+          const half = Math.floor(chevronCount / 2);
+          // First half on Gate B evacuation path
+          for (let i = 0; i < half; i++) {
+            const t = (tBase + i / half) % 1;
+            const segFloat = t * (gateBPts.length - 1);
+            const idx = Math.min(gateBPts.length - 2, Math.floor(segFloat));
+            const localT = segFloat - idx;
+            const p0 = gateBPts[idx];
+            const p1 = gateBPts[idx + 1];
+            const x = THREE.MathUtils.lerp(p0.x, p1.x, localT);
+            const z = THREE.MathUtils.lerp(p0.z, p1.z, localT);
+            _dummy.position.set(x, 0.72, z);
+            _dummy.lookAt(p1.x, 0.72, p1.z);
+            _dummy.scale.setScalar(1);
+            _dummy.updateMatrix();
+            chevronMesh.setMatrixAt(i, _dummy.matrix);
+          }
+          // Second half on Emergency Corridor diversion path
+          for (let i = half; i < chevronCount; i++) {
+            const t = (tBase + (i - half) / (chevronCount - half)) % 1;
+            const segFloat = t * (emergencyPts.length - 1);
+            const idx = Math.min(emergencyPts.length - 2, Math.floor(segFloat));
+            const localT = segFloat - idx;
+            const p0 = emergencyPts[idx];
+            const p1 = emergencyPts[idx + 1];
+            const x = THREE.MathUtils.lerp(p0.x, p1.x, localT);
+            const z = THREE.MathUtils.lerp(p0.z, p1.z, localT);
+            _dummy.position.set(x, 0.72, z);
+            _dummy.lookAt(p1.x, 0.72, p1.z);
+            _dummy.scale.setScalar(1);
+            _dummy.updateMatrix();
+            chevronMesh.setMatrixAt(i, _dummy.matrix);
+          }
+        } else {
+          const pts = emergencyCorridorDiversionActive ? emergencyPts : gateBPts;
+          for (let i = 0; i < chevronCount; i++) {
+            const t = (tBase + i / chevronCount) % 1;
+            const segFloat = t * (pts.length - 1);
+            const idx = Math.min(pts.length - 2, Math.floor(segFloat));
+            const localT = segFloat - idx;
+            const p0 = pts[idx];
+            const p1 = pts[idx + 1];
+            const x = THREE.MathUtils.lerp(p0.x, p1.x, localT);
+            const z = THREE.MathUtils.lerp(p0.z, p1.z, localT);
+            _dummy.position.set(x, 0.72, z);
+            _dummy.lookAt(p1.x, 0.72, p1.z);
+            _dummy.scale.setScalar(1);
+            _dummy.updateMatrix();
+            chevronMesh.setMatrixAt(i, _dummy.matrix);
+          }
         }
         chevronMesh.instanceMatrix.needsUpdate = true;
       }

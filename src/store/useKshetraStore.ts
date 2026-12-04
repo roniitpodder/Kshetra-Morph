@@ -3484,20 +3484,31 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       }
 
       const approved = res.updated;
+      const isCorridor = approved.targetZoneId === 'emergency-corridor';
+
+      // Check if the other relief route is already active or being activated together
+      const otherReliefActive = ws.interventions.some(
+        (i) =>
+          i.id !== interventionId &&
+          i.zoneId === approved.zoneId &&
+          (i.status === 'approved' || i.status === 'modified') &&
+          ((isCorridor && i.targetZoneId !== 'emergency-corridor') ||
+           (!isCorridor && i.targetZoneId === 'emergency-corridor')) &&
+          i.actuationProgressPct < 100
+      );
+      const isDualActive = otherReliefActive;
 
       // Open Exit Gate B & Main Stage evacuation
-      const isCorridor = approved.targetZoneId === 'emergency-corridor';
       const nextZones = ws.zones.map((z) => {
         if (approved.zoneId === 'main-stage' && z.id === 'main-stage') {
           return {
             ...z,
             stageEntryClosed: true,
-            stageEvacuating: !isCorridor,
+            stageEvacuating: z.stageEvacuating || !isCorridor,
             lastUpdatedIso: nowIso,
           };
         }
         if (
-          !isCorridor &&
           (approved.type === 'open_alternate_gate' || approved.zoneId === 'main-stage') &&
           z.id === 'gate-b'
         ) {
@@ -3508,20 +3519,22 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
 
       // Update virtual LED display (never overwrite active crimson incident alerts)
       const gateBOpenAfter = Boolean(nextZones.find((z) => z.id === 'gate-b')?.gateOpen);
-      const ledMsg = isCorridor
-        ? approved.ledMessage
-        : approved.zoneId === 'main-stage'
-          ? buildStageEvacuationLedMessage({ exitGateBOpen: gateBOpenAfter })
-          : approved.ledMessage;
+      const ledMsg = isDualActive
+        ? 'DUAL RELIEF ACTIVE · EXIT VIA GATE B OR EMERGENCY CORRIDOR'
+        : isCorridor
+          ? approved.ledMessage
+          : approved.zoneId === 'main-stage'
+            ? buildStageEvacuationLedMessage({ exitGateBOpen: gateBOpenAfter })
+            : approved.ledMessage;
       const nextLeds = ws.ledDisplays.map((led) =>
         (led.zoneId === approved.zoneId ||
           led.zoneId === 'central-plaza' ||
-          (!isCorridor && approved.zoneId === 'main-stage' && led.zoneId === 'gate-b')) &&
+          (approved.zoneId === 'main-stage' && led.zoneId === 'gate-b')) &&
           !led.isIncidentAlert
           ? {
             ...led,
             message: ledMsg,
-            tone: isCorridor ? ('amber' as const) : ('cyan' as const),
+            tone: isDualActive ? ('amber' as const) : isCorridor ? ('amber' as const) : ('cyan' as const),
             isIncidentAlert: false,
             isCustomNotice: false,
             updatedAtIso: nowIso,
@@ -3531,12 +3544,15 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       );
 
       // Add captioned virtual PA announcement
+      const paCaption = isDualActive
+        ? 'Attention visitors: both Exit Gate B and the Emergency Corridor are open for crowd relief. Follow the floor arrows.'
+        : approved.paAnnouncementText;
       const newPa = {
         id: nextUniqueId('pa'),
         zoneId: approved.zoneId,
         language: 'en' as LanguageCode,
-        englishCaption: approved.paAnnouncementText,
-        originalCaption: approved.paAnnouncementText,
+        englishCaption: paCaption,
+        originalCaption: paCaption,
         timestampIso: nowIso,
         isVirtual: true as const,
       };
@@ -3565,7 +3581,9 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
               !(
                 i.id !== interventionId &&
                 i.zoneId === approved.zoneId &&
-                i.status === 'proposed'
+                i.status === 'proposed' &&
+                ((approved.targetZoneId === 'emergency-corridor' && i.targetZoneId === 'emergency-corridor') ||
+                 (approved.targetZoneId !== 'emergency-corridor' && i.targetZoneId !== 'emergency-corridor'))
               )
           ),
         ledDisplays: nextLeds,
@@ -3587,6 +3605,13 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const latestWs = s.getActiveWorkspace();
       const approvedTarget = latestWs.interventions.find((i) => i.id === interventionId);
       const isCorridor = approvedTarget?.targetZoneId === 'emergency-corridor';
+      const dualNow = latestWs.interventions.filter(
+        (i) =>
+          i.zoneId === approvedTarget?.zoneId &&
+          (i.status === 'approved' || i.status === 'modified') &&
+          i.actuationProgressPct < 100
+      ).length > 1;
+
       set({
         agents: syncAgentsWithZones(
           s.agents,
@@ -3600,10 +3625,16 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       });
       s.pushToast({
         tone: 'success',
-        title: isCorridor ? 'Emergency Corridor Diversion Active' : 'Crowd Relief Started',
-        detail: isCorridor
-          ? 'Amber floor chevrons and LED boards are routing overflow into the Emergency Corridor under volunteer supervision.'
-          : 'Signs updated and people are now moving calmly out to Exit Gate B.',
+        title: dualNow
+          ? 'Dual Crowd Relief Active (Gate B + Emergency Corridor)'
+          : isCorridor
+            ? 'Emergency Corridor Diversion Active'
+            : 'Crowd Relief Started (Gate B)',
+        detail: dualNow
+          ? 'Both Exit Gate B outflow and Emergency Corridor diversion are operating concurrently with synchronized floor guidance.'
+          : isCorridor
+            ? 'Amber floor chevrons and LED boards are routing overflow into the Emergency Corridor under volunteer supervision.'
+            : 'Signs updated and people are now moving calmly out to Exit Gate B.',
       });
     }
   },
@@ -3736,10 +3767,36 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
       const target = ws.interventions.find((i) => i.id === interventionId);
       if (!target) return ws;
       const stopped = triggerEmergencyStop(target, nowMs);
+
+      // Check if another intervention remains active for this zone
+      const remainingGateB = ws.interventions.find(
+        (i) =>
+          i.id !== interventionId &&
+          i.zoneId === target.zoneId &&
+          (i.status === 'approved' || i.status === 'modified') &&
+          i.targetZoneId !== 'emergency-corridor' &&
+          i.actuationProgressPct < 100
+      );
+      const remainingCorridor = ws.interventions.find(
+        (i) =>
+          i.id !== interventionId &&
+          i.zoneId === target.zoneId &&
+          (i.status === 'approved' || i.status === 'modified') &&
+          i.targetZoneId === 'emergency-corridor' &&
+          i.actuationProgressPct < 100
+      );
+      const remainingActive = remainingGateB || remainingCorridor;
+
       const nextZones =
         target.zoneId === 'main-stage'
           ? ws.zones.map((z) =>
-            z.id === 'main-stage' ? { ...z, stageEvacuating: false, stageEntryClosed: false } : z
+            z.id === 'main-stage'
+              ? {
+                  ...z,
+                  stageEvacuating: Boolean(remainingGateB),
+                  stageEntryClosed: Boolean(remainingActive),
+                }
+              : z
           )
           : ws.zones;
       const audit = createAuditRecord({
@@ -3762,26 +3819,48 @@ export const useKshetraStore = create<KshetraStoreState>((set, get) => ({
         ...ws,
         zones: nextZones,
         interventions: ws.interventions.map((i) => (i.id === interventionId ? stopped : i)),
-        ledDisplays: ws.ledDisplays.map((led) =>
-          led.sourceInterventionId === interventionId
-            ? {
+        ledDisplays: ws.ledDisplays.map((led) => {
+          if (led.isIncidentAlert) return led;
+          if (led.sourceInterventionId === interventionId || (remainingActive && led.zoneId === target.zoneId)) {
+            if (remainingActive) {
+              const isCorr = remainingActive.targetZoneId === 'emergency-corridor';
+              return {
+                ...led,
+                message: remainingActive.ledMessage,
+                tone: isCorr ? ('amber' as const) : ('cyan' as const),
+                updatedAtIso: nowIso,
+                sourceInterventionId: remainingActive.id,
+              };
+            }
+            return {
               ...led,
               message: normalMsg,
-              tone: 'emerald',
+              tone: 'emerald' as const,
               isIncidentAlert: false,
               isCustomNotice: false,
               updatedAtIso: nowIso,
-            }
-            : led
-        ),
+              sourceInterventionId: undefined,
+            };
+          }
+          return led;
+        }),
         paAnnouncements: [
-          makePaAnnouncement(target.zoneId, normalMsg, nowIso, target.zoneName),
+          makePaAnnouncement(
+            target.zoneId,
+            remainingActive ? remainingActive.paAnnouncementText : normalMsg,
+            nowIso,
+            target.zoneName
+          ),
           ...ws.paAnnouncements,
         ].slice(0, 20),
         auditEvents: [...ws.auditEvents, audit],
       };
     }, true);
-    s.pushToast({ tone: 'warning', title: 'Reroute Stopped', detail: 'Crowd flow and signs returned to normal.' });
+    s.pushToast({
+      tone: 'warning',
+      title: 'Relief Route Stopped',
+      detail: 'Selected relief route stopped. Any other active relief continues operating.',
+    });
   },
 
   dispatchResourceUnit: (resourceId, destinationZoneId, quantity, bountyInr) => {

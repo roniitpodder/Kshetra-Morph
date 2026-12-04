@@ -6,13 +6,19 @@ export const ACTUATION_DURATION_SEC = 60;
 export function getZoneCooldownRemainingSec(
   zoneId: string,
   interventions: Intervention[],
-  nowMs: number
+  nowMs: number,
+  targetDestination?: string
 ): number {
   let maxCooldownUntil = 0;
   for (const item of interventions) {
     if (item.zoneId !== zoneId) continue;
     if (item.status === 'emergency_stopped' || item.status === 'rejected' || item.status === 'cancelled') {
       continue;
+    }
+    if (targetDestination) {
+      const isCorridor = targetDestination === 'emergency-corridor';
+      const itemIsCorridor = item.targetZoneId === 'emergency-corridor';
+      if (isCorridor !== itemIsCorridor) continue;
     }
     if (item.cooldownUntilMs && item.cooldownUntilMs > maxCooldownUntil) {
       maxCooldownUntil = item.cooldownUntilMs;
@@ -155,25 +161,20 @@ export function generateInterventionRecommendations(params: {
   const { zone, allZones, existingInterventions } = params;
   const list: Intervention[] = [];
 
-  // If zone has an active intervention already in progress, don't generate new proposals
-  const activeForZone = existingInterventions.some(
+  // Propose Option 1: Gate B relief if not already proposed or active
+  const hasGateB = existingInterventions.some(
     (i) =>
       i.zoneId === zone.id &&
-      (i.status === 'approved' || i.status === 'modified') &&
-      i.actuationProgressPct < 100
+      (i.status === 'proposed' ||
+        ((i.status === 'approved' || i.status === 'modified') && i.actuationProgressPct < 100)) &&
+      i.targetZoneId !== 'emergency-corridor'
   );
-  if (activeForZone) return [];
-
-  // Propose Option 1: Gate B relief
-  const hasGateBProposed = existingInterventions.some(
-    (i) => i.zoneId === zone.id && i.status === 'proposed' && i.targetZoneId !== 'emergency-corridor'
-  );
-  if (!hasGateBProposed) {
+  if (!hasGateB) {
     const primary = generateInterventionRecommendation(params);
     if (primary) list.push(primary);
   }
 
-  // For main-stage and central-plaza, ALSO propose Option 2: Move Crowd to Emergency Corridor
+  // For main-stage and central-plaza, ALSO propose Option 2: Move Crowd to Emergency Corridor if not already proposed or active
   if (zone.id === 'main-stage' || zone.id === 'central-plaza') {
     const forecastPct = zone.forecast5mPercentage ?? zone.occupancyPercentage;
     const shouldRelieve =
@@ -181,11 +182,15 @@ export function generateInterventionRecommendations(params: {
       forecastPct >= params.interventionPct ||
       zone.occupancyPercentage >= 45;
 
-    const hasCorridorProposed = existingInterventions.some(
-      (i) => i.zoneId === zone.id && i.status === 'proposed' && i.targetZoneId === 'emergency-corridor'
+    const hasCorridor = existingInterventions.some(
+      (i) =>
+        i.zoneId === zone.id &&
+        (i.status === 'proposed' ||
+          ((i.status === 'approved' || i.status === 'modified') && i.actuationProgressPct < 100)) &&
+        i.targetZoneId === 'emergency-corridor'
     );
 
-    if (shouldRelieve && !hasCorridorProposed) {
+    if (shouldRelieve && !hasCorridor) {
       const emergCorridorZone = allZones.find((z) => z.id === 'emergency-corridor');
       list.push({
         id: `int-${zone.id}-corridor-${Date.now()}-${Math.floor(Math.random() * 1e6).toString(36)}`,
@@ -242,7 +247,12 @@ export function approveIntervention(
   isSimulatedJudgeApproval = false,
   modifiedAction?: string
 ): { allowed: boolean; reason?: string; updated?: Intervention } {
-  const cooldownRem = getZoneCooldownRemainingSec(intervention.zoneId, existingInterventions, nowMs);
+  const cooldownRem = getZoneCooldownRemainingSec(
+    intervention.zoneId,
+    existingInterventions,
+    nowMs,
+    intervention.targetZoneId
+  );
   if (cooldownRem > 0) {
     return {
       allowed: false,

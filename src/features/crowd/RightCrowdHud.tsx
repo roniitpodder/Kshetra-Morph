@@ -114,20 +114,29 @@ export const RightCrowdHud: React.FC = () => {
                 : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50';
 
   const stageEvacActive = Boolean(ws.zones.find((z) => z.id === 'main-stage')?.stageEvacuating);
-  const activeIntervention = ws.interventions.find(
+  const activeGateBIntervention = ws.interventions.find(
     (i) =>
       (i.status === 'approved' || i.status === 'modified') &&
-      (i.zoneId === zone.id || (zone.id === 'central-plaza' && i.targetZoneId === 'emergency-corridor'))
+      i.zoneId === zone.id &&
+      i.targetZoneId !== 'emergency-corridor' &&
+      i.actuationProgressPct < 100
   );
+  const activeCorridorIntervention = ws.interventions.find(
+    (i) =>
+      (i.status === 'approved' || i.status === 'modified') &&
+      (i.zoneId === zone.id || (zone.id === 'central-plaza' && i.targetZoneId === 'emergency-corridor')) &&
+      i.targetZoneId === 'emergency-corridor' &&
+      i.actuationProgressPct < 100
+  );
+  const activeInterventionsForZone = [activeGateBIntervention, activeCorridorIntervention].filter(Boolean) as typeof ws.interventions;
+
   const proposedForSelected = ws.interventions.filter(
     (i) =>
       i.status === 'proposed' &&
-      i.zoneId === zone.id &&
-      !(i.zoneId === 'main-stage' && stageEvacActive) &&
-      !activeIntervention
+      i.zoneId === zone.id
   );
   const fallbackProposed = ws.interventions.find(
-    (i) => i.status === 'proposed' && !(i.zoneId === 'main-stage' && stageEvacActive)
+    (i) => i.status === 'proposed'
   );
   const pendingIntervention = proposedForSelected[0] ?? fallbackProposed;
 
@@ -657,11 +666,25 @@ export const RightCrowdHud: React.FC = () => {
                 {/* Option 1: Move Crowd Out -> Exit Gate B */}
                 <button
                   type="button"
-                  onClick={() => triggerCrowdReliefOption('central-plaza', 'gate-b')}
-                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950 transition-colors"
+                  onClick={() => {
+                    if (activeGateBIntervention) {
+                      emergencyStopInterventionAction(activeGateBIntervention.id);
+                    } else {
+                      triggerCrowdReliefOption('central-plaza', 'gate-b');
+                    }
+                  }}
+                  className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
+                    activeGateBIntervention
+                      ? 'bg-rose-500 hover:bg-rose-400 border-rose-400 text-white'
+                      : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950'
+                  }`}
                 >
                   <ArrowRightCircle className="w-4 h-4 shrink-0" />
-                  <span>Option 1: Move Crowd Out &rarr; Exit Gate B</span>
+                  <span>
+                    {activeGateBIntervention
+                      ? 'Stop Moving Crowd Out (Gate B)'
+                      : 'Option 1: Move Crowd Out \u2192 Exit Gate B'}
+                  </span>
                 </button>
 
                 {/* Option 2: Move Crowd to Emergency Corridor */}
@@ -811,27 +834,49 @@ export const RightCrowdHud: React.FC = () => {
             {pendingIntervention.zoneId === 'main-stage' || pendingIntervention.zoneId === 'central-plaza' ? (
               <div className="space-y-2">
                 <p className="text-[11px] text-slate-200 leading-snug">
-                  Choose how to relieve {pendingIntervention.zoneName} (both options available):
+                  Choose how to relieve {pendingIntervention.zoneName} (both cases can be activated together):
                 </p>
                 <div className="space-y-1.5">
                   <button
                     type="button"
                     onClick={handleApproveGateB}
                     title="Approve standard crowd relief routing visitors out through Exit Gate B."
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold"
+                    className={`w-full inline-flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+                      activeGateBIntervention
+                        ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    }`}
                   >
-                    <ArrowRightCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>Option 1: Exit through Gate B (Sim PA/LED)</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <ArrowRightCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Option 1: Exit through Gate B (Standard Outflow)</span>
+                    </span>
+                    {activeGateBIntervention && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/40 text-emerald-100 font-mono">
+                        Active
+                      </span>
+                    )}
                   </button>
 
                   <button
                     type="button"
                     onClick={handleApproveCorridor}
                     title="Divert crowd overflow into the Emergency Corridor under volunteer supervision."
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold"
+                    className={`w-full inline-flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+                      activeCorridorIntervention
+                        ? 'bg-amber-500/25 border border-amber-400 text-amber-200'
+                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                    }`}
                   >
-                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                    <span>Option 2: Move Crowd to Emergency Corridor</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      <span>Option 2: Move Crowd to Emergency Corridor</span>
+                    </span>
+                    {activeCorridorIntervention && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/40 text-amber-100 font-mono">
+                        Active
+                      </span>
+                    )}
                   </button>
                 </div>
                 <button
@@ -870,42 +915,63 @@ export const RightCrowdHud: React.FC = () => {
           </div>
         )}
 
-        {activeIntervention && (
-          <div
-            className={`p-3 rounded-xl border space-y-2 ${
-              activeIntervention.targetZoneId === 'emergency-corridor'
-                ? 'bg-amber-500/15 border-amber-400/45'
-                : 'bg-cyan-500/15 border-cyan-400/40'
-            }`}
-          >
-            <div
-              className={`flex items-center justify-between text-xs font-semibold ${
-                activeIntervention.targetZoneId === 'emergency-corridor'
-                  ? 'text-amber-200'
-                  : 'text-cyan-200'
-              }`}
-            >
-              <span>
-                {activeIntervention.targetZoneId === 'emergency-corridor'
-                  ? 'Moving Crowd to Emergency Corridor'
-                  : 'Moving Crowd Out (Exit Gate B)'}
-              </span>
-              <span>{activeIntervention.actuationProgressPct}%</span>
-            </div>
-            <p className="text-[11px] text-slate-200">
-              {activeIntervention.targetZoneId === 'emergency-corridor'
-                ? 'Floor arrows and simulated 3D LED/PA cues are routing overflow into the Emergency Corridor under volunteer supervision.'
-                : 'Floor arrows and simulated 3D LED/PA cues are guiding people out through Exit Gate B.'}
-            </p>
-            <button
-              type="button"
-              onClick={() => emergencyStopInterventionAction(activeIntervention.id)}
-              className="w-full px-3 py-1.5 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-semibold"
-            >
-              {activeIntervention.targetZoneId === 'emergency-corridor'
-                ? 'Stop Emergency Corridor Redirect'
-                : 'Stop Crowd Redirect'}
-            </button>
+        {activeInterventionsForZone.length > 0 && (
+          <div className="space-y-2">
+            {activeInterventionsForZone.length > 1 && (
+              <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-500/20 to-amber-500/20 border border-emerald-400/50 flex items-center justify-between text-xs font-semibold">
+                <span className="text-emerald-200 inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Dual Evacuation Cases Active Together
+                </span>
+                <span className="text-[10px] text-amber-200 font-mono">Gate B + Corridor</span>
+              </div>
+            )}
+
+            {activeInterventionsForZone.map((act) => (
+              <div
+                key={act.id}
+                className={`p-3 rounded-xl border space-y-2 ${
+                  act.targetZoneId === 'emergency-corridor'
+                    ? 'bg-amber-500/15 border-amber-400/45'
+                    : 'bg-emerald-500/15 border-emerald-400/40'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between text-xs font-semibold ${
+                    act.targetZoneId === 'emergency-corridor' ? 'text-amber-200' : 'text-emerald-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    {act.targetZoneId === 'emergency-corridor' ? (
+                      <>
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Option 2: Emergency Corridor</span>
+                      </>
+                    ) : (
+                      <>
+                        <ArrowRightCircle className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>Option 1: Outflow to Exit Gate B</span>
+                      </>
+                    )}
+                  </span>
+                  <span className="tabular-nums font-mono">{act.actuationProgressPct}%</span>
+                </div>
+                <p className="text-[11px] text-slate-200 leading-snug">
+                  {act.targetZoneId === 'emergency-corridor'
+                    ? 'Amber floor chevrons and LED boards are routing crowd overflow into the supervised Emergency Corridor.'
+                    : 'Green floor chevrons and LED boards are guiding crowd out through Central Plaza to Exit Gate B.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => emergencyStopInterventionAction(act.id)}
+                  className="w-full px-3 py-1.5 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-semibold transition-colors"
+                >
+                  {act.targetZoneId === 'emergency-corridor'
+                    ? 'Stop Emergency Corridor Redirect'
+                    : 'Stop Gate B Outflow'}
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
